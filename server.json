@@ -3,18 +3,18 @@
   "name": "io.github.GridlineGPU/mcp",
   "title": "Gridline",
   "description": "Post-train open models (fine-tuning, RL, distillation), evaluate and batch them on Gridline.",
-  "websiteUrl": "https://gridlinegpu.com/docs/agents",
+  "websiteUrl": "https://gridlinegpu.com/docs/mcp",
   "repository": {
     "url": "https://github.com/GridlineGPU/gridline-mcp",
     "source": "github"
   },
-  "version": "0.1.6",
+  "version": "0.1.7",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@gridlinegpu/mcp",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "transport": {
         "type": "stdio"
       },
@@ -32,6 +32,29 @@
           "isRequired": false,
           "isSecret": false,
           "format": "string"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.gridlinegpu.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer followed by your Gridline API key (https://gridlinegpu.com/dashboard/tokens). Needed for every tool call; initialize and tools/list work without it.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string",
+          "value": "Bearer {api_key}",
+          "variables": {
+            "api_key": {
+              "description": "Your Gridline API key.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          }
         }
       ]
     }

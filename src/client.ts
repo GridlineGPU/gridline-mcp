@@ -11,6 +11,9 @@ export type GridlineConfig = Readonly<{
   token: string | null | (() => string | null);
   baseUrl: string;
   fetch: FetchLike;
+  userAgent?: string;
+  notLoggedInMessage?: string;
+  headers?: Readonly<Record<string, string>>;
 }>;
 
 export const NOT_LOGGED_IN_MESSAGE =
@@ -88,12 +91,16 @@ export function seg(value: string): string {
 export function createClient(config: GridlineConfig): GridlineClient {
   const currentToken = (): string => {
     const token = typeof config.token === "function" ? config.token() : config.token;
-    if (!token) throw new GridlineApiError(NOT_LOGGED_IN_MESSAGE, 401, { code: "not_logged_in" });
+    if (!token)
+      throw new GridlineApiError(config.notLoggedInMessage ?? NOT_LOGGED_IN_MESSAGE, 401, {
+        code: "not_logged_in",
+      });
     return token;
   };
   const headers = (token: string, extra: Record<string, string> = {}) => ({
+    ...config.headers,
     authorization: `Bearer ${token}`,
-    "user-agent": USER_AGENT,
+    "user-agent": config.userAgent ?? USER_AGENT,
     ...extra,
   });
 

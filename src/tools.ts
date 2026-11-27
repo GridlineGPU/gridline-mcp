@@ -159,10 +159,7 @@ const TOOL_LIST: ToolDef[] = [
     spends: true,
     readOnly: false,
     inputSchema: {
-      model: z
-        .string()
-        .min(1)
-        .describe("Base model id, e.g. qwen2.5-7b-instruct (see list_models)."),
+      model: z.string().min(1).describe("Base model id, e.g. qwen3.5-9b (see list_models)."),
       training_file: id("File id of the training data (purpose fine-tune)."),
       validation_file: id("Optional validation file id.").optional(),
       method: z

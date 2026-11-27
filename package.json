@@ -1,6 +1,6 @@
 {
   "name": "@gridlinegpu/mcp",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Gridline's MCP server: let an AI agent post-train open models (fine-tuning, reinforcement fine-tuning, distillation), evaluate them and run batch inference through Gridline's OpenAI-compatible API.",
   "license": "MIT",
   "mcpName": "io.github.GridlineGPU/mcp",

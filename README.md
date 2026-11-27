@@ -159,7 +159,7 @@ are charged per training token and batches per input and output token, each with
 
 ## A worked loop
 
-Ask your agent, for example: "Fine-tune qwen2.5-7b-instruct on ./train.jsonl, compare it with the
+Ask your agent, for example: "Fine-tune qwen3.5-9b on ./train.jsonl, compare it with the
 base on ./eval.jsonl, and run ./requests.jsonl as a batch on whichever scores higher. Tell me what
 each paid step will cost before you run it." It uploads the files, starts the fine-tune, quotes and
 runs an eval on both models, then batches on the better one and downloads the results.

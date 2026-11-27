@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { buildDist } from "../scripts/build.ts";
 import { ACCOUNT_TOOL_NAMES } from "./account.ts";
 import { LOGIN_TOOL_NAME } from "./login.ts";
+import { REMOTE_MCP_URL, serverCard } from "./remote.ts";
 import { TOOLS } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
@@ -98,6 +99,7 @@ describe("published package shape", () => {
       version: string;
       websiteUrl: string;
       repository?: { url: string; source: string };
+      remotes?: Record<string, unknown>[];
       packages: {
         registryType: string;
         registryBaseUrl: string;
@@ -115,7 +117,7 @@ describe("published package shape", () => {
     );
     expect(server.version).toBe(PKG.version);
     expect(server.description.length).toBeLessThanOrEqual(100);
-    expect(server.websiteUrl).toBe("https://gridlinegpu.com/docs/agents");
+    expect(server.websiteUrl).toBe("https://gridlinegpu.com/docs/mcp");
     expect(server.repository).toEqual({ url: REPO_URL, source: "github" });
     expect(PKG.repository).toEqual({ type: "git", url: `git+${REPO_URL}.git` });
     expect(server.packages).toHaveLength(1);
@@ -134,6 +136,14 @@ describe("published package shape", () => {
       "GRIDLINE_TOKEN",
     ]);
     expect(PKG.files).not.toContain("server.json");
+    expect(server.websiteUrl).toBe(serverCard().websiteUrl as string);
+    const cardRemotes = (serverCard().remotes as Record<string, unknown>[]).map(
+      ({ supportedProtocolVersions: _, ...remote }) => remote,
+    );
+    expect(server.remotes).toEqual(cardRemotes);
+    expect(server.remotes?.map(({ type, url }) => [type, url])).toEqual([
+      ["streamable-http", REMOTE_MCP_URL],
+    ]);
   });
 
   test("the README has install config for Claude Code, Cursor and Claude Desktop", () => {

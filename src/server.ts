@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AccountTool } from "./account.ts";
 import type { GridlineClient } from "./client.ts";
 import { LOGIN_TOOL_NAME, type LoginController } from "./login.ts";
-import { callTool, TOOLS } from "./tools.ts";
+import { callTool, TOOLS, type ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
 export { configFromEnv, createClient, DEFAULT_BASE_URL, TOKEN_ENV } from "./client.ts";
@@ -26,16 +26,19 @@ const LOGIN_DESCRIPTION =
   "Call login again to wait for the approval (up to wait_seconds); it answers logged_in once the key is saved. " +
   "The key is stored privately on this machine (the same file `gridline login` uses) and is never shown. Free: no charge.";
 
+export type ServerOptions = Readonly<{ tools?: readonly ToolDef[]; instructions?: string }>;
+
 export function createServer(
   client: GridlineClient,
   login?: LoginController,
   account: readonly AccountTool[] = [],
+  options: ServerOptions = {},
 ): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
-    { instructions: INSTRUCTIONS },
+    { instructions: options.instructions ?? INSTRUCTIONS },
   );
-  for (const tool of TOOLS)
+  for (const tool of options.tools ?? TOOLS)
     server.registerTool(
       tool.name,
       {
