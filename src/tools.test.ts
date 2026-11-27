@@ -2,8 +2,16 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
-import { callTool, needsConfirm, SPEND_GUARD_MESSAGE, TOOLS, type ToolDef } from "./tools.ts";
+import {
+  callTool,
+  needsConfirm,
+  SPEND_GUARD_MESSAGE,
+  studentSystemProblem,
+  TOOLS,
+  type ToolDef,
+} from "./tools.ts";
 
 const TOKEN = "glk_test_tools_0123456789";
 const dir = mkdtempSync(join(tmpdir(), "gridline-mcp-"));
@@ -11,7 +19,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Call = { method: string; url: string; body: unknown; form: FormData | null };
 
-/** A mocked API: records every request and answers with `answer`'s JSON (or bytes). */
 function api(answer: (call: Call) => unknown = () => ({ ok: true })) {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init = {}) => {
@@ -35,6 +42,8 @@ const tool = (name: string): ToolDef => {
 };
 const parse = (result: { content: ReadonlyArray<{ text: string }> }) =>
   JSON.parse(result.content[0]?.text ?? "null");
+const FILE = `file-${"a".repeat(32)}`;
+const JOB = `distjob-${"b".repeat(32)}`;
 const path = (call: Call | undefined) => (call === undefined ? "" : new URL(call.url).pathname);
 
 describe("tool catalogue", () => {
@@ -58,6 +67,11 @@ describe("tool catalogue", () => {
       "create_eval_run",
       "get_eval_run",
       "list_output_items",
+      "create_distillation",
+      "list_distillations",
+      "get_distillation",
+      "list_distillation_events",
+      "cancel_distillation",
       "request_merged_weights",
       "get_merged_weights",
       "get_merged_file_url",
@@ -69,9 +83,14 @@ describe("tool catalogue", () => {
     }
   });
 
-  test("exactly the three spending tools carry the guard, and say what they cost", () => {
+  test("exactly the four spending tools carry the guard, and say what they cost", () => {
     const spending = TOOLS.filter((t) => t.spends).map((t) => t.name);
-    expect(spending).toEqual(["create_fine_tune", "create_batch", "create_eval_run"]);
+    expect(spending).toEqual([
+      "create_fine_tune",
+      "create_batch",
+      "create_eval_run",
+      "create_distillation",
+    ]);
     for (const name of spending) {
       const t = tool(name);
       expect(t.description).toContain("Costs credit");
@@ -79,7 +98,6 @@ describe("tool catalogue", () => {
       expect(t.description).toContain("https://gridlinegpu.com/pricing");
       expect(Object.keys(t.inputSchema)).toContain("confirm_spend");
     }
-    // Every other tool says it is free, or (create_eval) where the cost is.
     for (const t of TOOLS.filter((x) => !x.spends))
       expect(t.description).toMatch(/Free|free|no charge|runs cost credit/);
   });
@@ -103,6 +121,7 @@ describe("spend guard", () => {
       ["create_fine_tune", { model: "m", training_file: "f", confirm_spend: false }],
       ["create_batch", { input_file_id: "file-2" }],
       ["create_eval_run", { eval_id: "eval_1", data_source: { type: "jsonl" } }],
+      ["create_distillation", { teacher: "t", student: "s", prompts_file: FILE }],
     ] as const) {
       const { calls, client } = api();
       const result = await callTool(tool(name), client, { ...args });
@@ -114,10 +133,31 @@ describe("spend guard", () => {
     }
   });
 
-  test("dry_run eval runs are quotes: no confirmation needed", () => {
-    expect(needsConfirm(tool("create_eval_run"), { dry_run: true })).toBe(false);
-    expect(needsConfirm(tool("create_eval_run"), { dry_run: false })).toBe(true);
+  test("dry_run eval runs and fine-tunes (GRI-710) are quotes: no confirmation needed", () => {
+    for (const name of ["create_eval_run", "create_fine_tune", "create_distillation"]) {
+      expect(needsConfirm(tool(name), { dry_run: true })).toBe(false);
+      expect(needsConfirm(tool(name), { dry_run: false })).toBe(true);
+      expect(needsConfirm(tool(name), {})).toBe(true);
+    }
+    expect(needsConfirm(tool("create_batch"), { dry_run: true })).toBe(true);
     expect(needsConfirm(tool("list_models"), {})).toBe(false);
+    expect(Object.keys(tool("create_fine_tune").inputSchema)).toContain("dry_run");
+    expect(tool("create_fine_tune").description).toContain("dry_run: true");
+  });
+
+  test("a fine-tune dry run is sent with dry_run and without confirm_spend", async () => {
+    const quote = { object: "fine_tuning.job.quote", dry_run: true };
+    const { calls, client } = api(() => quote);
+    const result = await callTool(tool("create_fine_tune"), client, {
+      model: "qwen3.5-9b",
+      training_file: "file-1",
+      dry_run: true,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(parse(result)).toEqual(quote);
+    expect(calls).toHaveLength(1);
+    expect(path(calls[0])).toBe("/openai/v1/fine_tuning/jobs");
+    expect(calls[0]?.body).toEqual({ model: "qwen3.5-9b", training_file: "file-1", dry_run: true });
   });
 
   test("with confirm_spend: true the request is sent, without the guard flag", async () => {
@@ -282,5 +322,176 @@ describe("request shaping", () => {
       const result = await callTool(t, client, args);
       expect(result.content[0]?.text).not.toContain(TOKEN);
     }
+  });
+});
+
+describe("distillation tools (GRI-705 follow-up)", () => {
+  test("a dry run sends every job field, with student_system, and needs no confirm_spend", async () => {
+    const quote = { object: "distillation.quote", max_total_usd: 1.5 };
+    const { calls, client } = api(() => quote);
+    const result = await callTool(tool("create_distillation"), client, {
+      teacher: "qwen3.8-27b",
+      student: "qwen3.5-9b",
+      prompts_file: FILE,
+      student_system: "",
+      n_epochs: 2,
+      method: "lora",
+      lora_rank: 16,
+      max_tokens: 512,
+      temperature: 0.2,
+      validation_split: 0.2,
+      run_student_batch: false,
+      keep_truncated: true,
+      spend_cap_usd: 5,
+      metadata: { run: "x" },
+      dry_run: true,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(parse(result)).toEqual({ ...quote, prompts_file: FILE });
+    expect(calls).toHaveLength(1);
+    expect(path(calls[0])).toBe("/openai/v1/distillation/jobs");
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.body).toEqual({
+      teacher: "qwen3.8-27b",
+      student: "qwen3.5-9b",
+      prompts_file: FILE,
+      student_system: "",
+      n_epochs: 2,
+      method: "lora",
+      lora_rank: 16,
+      max_tokens: 512,
+      temperature: 0.2,
+      validation_split: 0.2,
+      run_student_batch: false,
+      keep_truncated: true,
+      spend_cap_usd: 5,
+      metadata: { run: "x" },
+      dry_run: true,
+    });
+  });
+
+  test("student_system: null, empty and text pass through; unset is not sent", async () => {
+    for (const [given, sent] of [
+      [null, { student_system: null }],
+      ["", { student_system: "" }],
+      ["Answer in JSON.", { student_system: "Answer in JSON." }],
+      [undefined, {}],
+    ] as const) {
+      const { calls, client } = api();
+      await callTool(tool("create_distillation"), client, {
+        teacher: "t",
+        student: "s",
+        prompts_file: FILE,
+        student_system: given,
+        confirm_spend: true,
+      });
+      expect(calls[0]?.body).toEqual({ teacher: "t", student: "s", prompts_file: FILE, ...sent });
+    }
+  });
+
+  test("a bad student_system is refused with the core message, before any request", async () => {
+    const huge = "x".repeat(2_049);
+    for (const [value, message] of [
+      ["   \t", 'student_system is "" (no system message) or text that is not blank.'],
+      ["a\u0000b", "student_system is text without NUL characters or unpaired surrogates."],
+      ["a\ud800", "student_system is text without NUL characters or unpaired surrogates."],
+      [huge, "student_system is at most 2,048 bytes (a newline counts 2)."],
+      [7, 'student_system is text: the student\'s system message, or "" for none.'],
+    ] as const) {
+      const { calls, client } = api();
+      const result = await callTool(tool("create_distillation"), client, {
+        teacher: "t",
+        student: "s",
+        prompts_file: FILE,
+        student_system: value,
+        dry_run: true,
+      });
+      expect(result.isError).toBe(true);
+      expect(parse(result).error.message).toBe(message);
+      expect(parse(result).error.param).toBe("student_system");
+      expect(calls).toHaveLength(0);
+    }
+    expect(studentSystemProblem("x".repeat(2_048))).toBeNull();
+    expect(studentSystemProblem(`${"x".repeat(2_047)}\n`)).not.toBeNull();
+    expect(studentSystemProblem("é".repeat(1_024))).toBeNull();
+    expect(studentSystemProblem("é".repeat(1_025))).not.toBeNull();
+  });
+
+  test("prompts and prompts_file: exactly one", async () => {
+    for (const extra of [{}, { prompts: "a.jsonl", prompts_file: FILE }]) {
+      const { calls, client } = api();
+      const result = await callTool(tool("create_distillation"), client, {
+        teacher: "t",
+        student: "s",
+        dry_run: true,
+        ...extra,
+      });
+      expect(result.isError).toBe(true);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  test("a local prompts file is uploaded as purpose batch, then its id is used and returned", async () => {
+    const file = join(dir, "prompts.jsonl");
+    writeFileSync(file, '{"messages":[{"role":"user","content":"hi"}]}\n');
+    const { calls, client } = api((call) =>
+      path(call).endsWith("/files") ? { id: FILE } : { object: "distillation.quote" },
+    );
+    const result = await callTool(tool("create_distillation"), client, {
+      teacher: "t",
+      student: "s",
+      prompts: file,
+      student_system: "Be brief.",
+      dry_run: true,
+    });
+    expect(parse(result)).toEqual({ object: "distillation.quote", prompts_file: FILE });
+    expect(calls.map(path)).toEqual(["/openai/v1/files", "/openai/v1/distillation/jobs"]);
+    expect(calls[0]?.form?.get("purpose")).toBe("batch");
+    expect(calls[1]?.body).toEqual({
+      teacher: "t",
+      student: "s",
+      prompts_file: FILE,
+      student_system: "Be brief.",
+      dry_run: true,
+    });
+  });
+
+  test("a missing or empty prompts file is refused before any request", async () => {
+    const empty = join(dir, "empty.jsonl");
+    writeFileSync(empty, "");
+    for (const prompts of [join(dir, "missing.jsonl"), empty, dir]) {
+      const { calls, client } = api();
+      const result = await callTool(tool("create_distillation"), client, {
+        teacher: "t",
+        student: "s",
+        prompts,
+        dry_run: true,
+      });
+      expect(result.isError).toBe(true);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  test("get, list, events and cancel use the job routes; ids are checked", async () => {
+    const { calls, client } = api();
+    await callTool(tool("get_distillation"), client, { id: JOB });
+    await callTool(tool("list_distillations"), client, { limit: 5, after: JOB });
+    await callTool(tool("list_distillation_events"), client, { id: JOB, limit: 3 });
+    await callTool(tool("cancel_distillation"), client, { id: JOB });
+    expect(calls.map((c) => [c.method, path(c)])).toEqual([
+      ["GET", `/openai/v1/distillation/jobs/${JOB}`],
+      ["GET", "/openai/v1/distillation/jobs"],
+      ["GET", `/openai/v1/distillation/jobs/${JOB}/events`],
+      ["POST", `/openai/v1/distillation/jobs/${JOB}/cancel`],
+    ]);
+    expect(new URL(calls[1]?.url ?? "").searchParams.get("limit")).toBe("5");
+    for (const name of ["get_distillation", "cancel_distillation", "list_distillation_events"])
+      expect(tool(name).readOnly).toBe(name !== "cancel_distillation");
+    expect(tool("create_distillation").spends).toBe(true);
+    expect(tool("create_distillation").description).toContain("student_system");
+    expect(tool("create_distillation").description).toContain("dry_run: true");
+    const schema = z.object(tool("get_distillation").inputSchema);
+    expect(schema.safeParse({ id: "../x" }).success).toBe(false);
+    expect(schema.safeParse({ id: JOB }).success).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 {
   "name": "@gridlinegpu/mcp",
-  "version": "0.1.2",
-  "description": "Gridline's MCP server: let an AI agent fine-tune, evaluate and batch open models through Gridline's OpenAI-compatible API.",
+  "version": "0.1.6",
+  "description": "Gridline's MCP server: let an AI agent post-train open models (fine-tuning, reinforcement fine-tuning, distillation), evaluate them and run batch inference through Gridline's OpenAI-compatible API.",
   "license": "MIT",
   "mcpName": "io.github.GridlineGPU/mcp",
   "homepage": "https://gridlinegpu.com/docs/agents",
@@ -15,7 +15,13 @@
     "fine-tuning",
     "batch",
     "evals",
-    "gridline"
+    "gridline",
+    "post-training",
+    "reinforcement-learning",
+    "distillation",
+    "batch-inference",
+    "openai-compatible",
+    "open-models"
   ],
   "type": "module",
   "bin": {

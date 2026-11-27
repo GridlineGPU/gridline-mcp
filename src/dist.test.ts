@@ -3,20 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDist } from "../scripts/build.ts";
+import { ACCOUNT_TOOL_NAMES } from "./account.ts";
+import { LOGIN_TOOL_NAME } from "./login.ts";
 import { TOOLS } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
-/**
- * The published artifact: the bundled dist/main.js must start under Node (not only Bun), speak MCP
- * over stdio and list every tool. Node must be on PATH; a
- * machine without it skips this file with a message rather than passing silently.
- */
 const node = Bun.which("node");
 const out = mkdtempSync(join(tmpdir(), "gridline-mcp-dist-"));
 afterAll(() => rmSync(out, { recursive: true, force: true }));
-// The published package carries package.json "type": "module", so Node loads dist/main.js as an ES module.
-// The temporary build directory must say the same: Node 18 has no ES-syntax detection and
-// would load a bare main.js as CommonJS ("Cannot use import statement outside a module").
 writeFileSync(join(out, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
 const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   name: string;
@@ -31,12 +25,12 @@ const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 };
 const REPO_URL = "https://github.com/GridlineGPU/gridline-mcp";
 
-/** Send JSON-RPC lines to the server over stdio and collect the answers by id. */
 async function converse(main: string, messages: object[], wantIds: number[]) {
   const child = Bun.spawn([node ?? "node", main], {
     env: {
       PATH: process.env.PATH ?? "",
       GRIDLINE_TOKEN: "glk_test_dist_0123456789",
+      GRIDLINE_API_TOKEN_FILE: join(out, "no-token-file"),
       GRIDLINE_BASE_URL: "http://localhost:9",
     },
     stdin: "pipe",
@@ -78,9 +72,7 @@ describe("published package shape", () => {
     expect(PKG.private).toBeUndefined();
     expect(PKG.bin).toEqual({ "gridline-mcp": "./dist/main.js" });
     expect(PKG.files).toEqual(["dist/main.js", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]);
-    // Everything is bundled: no runtime dependency is installed with the package.
     expect(PKG.dependencies).toBeUndefined();
-    // MIT; the LICENSE file ships in the tarball.
     expect(PKG.license).toBe("MIT");
     const licence = readFileSync(new URL("../LICENSE", import.meta.url), "utf8");
     expect(licence.startsWith("MIT License\n\nCopyright (c) 2026 Gridline\n")).toBe(true);
@@ -91,15 +83,14 @@ describe("published package shape", () => {
     for (const t of TOOLS)
       expect(readme).toContain(`| \`${t.name}\` | ${t.spends ? "yes" : "no"} |`);
     const rows = readme.split("\n").filter((line) => /^\| `[a-z_]+` \| (yes|no) \|/.test(line));
-    expect(rows).toHaveLength(TOOLS.length);
+    expect(readme).toContain(`| \`${LOGIN_TOOL_NAME}\` | no |`);
+    expect(rows).toHaveLength(TOOLS.length + 1);
     expect(readme).toContain("confirm_spend: true");
     expect(readme).toContain("GRIDLINE_TOKEN");
     expect(readme).not.toMatch(/\$\s?\d/);
   });
 
   test("server.json (official MCP Registry) names this package, at this version", () => {
-    // The registry verifies npm ownership by reading package.json "mcpName" from the published
-    // version, so mcpName, server.json and the package version must agree before a publish.
     const server = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")) as {
       $schema: string;
       name: string;
@@ -125,7 +116,6 @@ describe("published package shape", () => {
     expect(server.version).toBe(PKG.version);
     expect(server.description.length).toBeLessThanOrEqual(100);
     expect(server.websiteUrl).toBe("https://gridlinegpu.com/docs/agents");
-    // The public mirror of this package (the monorepo itself is private).
     expect(server.repository).toEqual({ url: REPO_URL, source: "github" });
     expect(PKG.repository).toEqual({ type: "git", url: `git+${REPO_URL}.git` });
     expect(server.packages).toHaveLength(1);
@@ -137,13 +127,12 @@ describe("published package shape", () => {
     expect(npm.version).toBe(PKG.version);
     expect(npm.transport).toEqual({ type: "stdio" });
     const token = npm.environmentVariables.find((v) => v.name === "GRIDLINE_TOKEN");
-    expect(token?.isRequired).toBe(true);
+    expect(token?.isRequired).toBe(false);
     expect(token?.isSecret).toBe(true);
     expect(npm.environmentVariables.map((v) => v.name).sort()).toEqual([
       "GRIDLINE_BASE_URL",
       "GRIDLINE_TOKEN",
     ]);
-    // server.json is registry metadata, not part of the npm tarball.
     expect(PKG.files).not.toContain("server.json");
   });
 
@@ -201,14 +190,14 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     expect((init as { serverInfo?: { version?: string } }).serverInfo?.version).toBe(MCP_VERSION);
     const listed = answers.get(2)?.result as { tools?: Array<{ name: string }> } | undefined;
     expect((listed?.tools ?? []).map((t) => t.name).sort()).toEqual(
-      TOOLS.map((t) => t.name).sort(),
+      [...TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
     );
     expect(stderr).not.toContain("glk_test_dist_0123456789");
   }, 60_000);
 
-  test("without GRIDLINE_TOKEN it exits 2 under Node with a plain message", async () => {
+  test("a bad GRIDLINE_BASE_URL exits 2 under Node with a plain message", async () => {
     const child = Bun.spawn([node ?? "node", join(out, "main.js")], {
-      env: { PATH: process.env.PATH ?? "" },
+      env: { PATH: process.env.PATH ?? "", GRIDLINE_BASE_URL: "http://example.test/v1" },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -220,11 +209,11 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
-    expect(stderr).toContain("Set GRIDLINE_TOKEN");
+    expect(stderr).toContain("GRIDLINE_BASE_URL must be an https URL.");
   });
 });
 
 if (node === null)
-  test("dist checks need Node on PATH", () => {
+  test("dist checks need Node on PATH (CI's runner image has it)", () => {
     expect(node).toBeNull();
   });

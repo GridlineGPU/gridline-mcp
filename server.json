@@ -2,27 +2,27 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.GridlineGPU/mcp",
   "title": "Gridline",
-  "description": "Fine-tune, evaluate and batch open models through Gridline's OpenAI-compatible API.",
+  "description": "Post-train open models (fine-tuning, RL, distillation), evaluate and batch them on Gridline.",
   "websiteUrl": "https://gridlinegpu.com/docs/agents",
   "repository": {
     "url": "https://github.com/GridlineGPU/gridline-mcp",
     "source": "github"
   },
-  "version": "0.1.2",
+  "version": "0.1.6",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@gridlinegpu/mcp",
-      "version": "0.1.2",
+      "version": "0.1.6",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "GRIDLINE_TOKEN",
-          "description": "Your Gridline API key (create one at https://gridlinegpu.com/dashboard).",
-          "isRequired": true,
+          "description": "Your Gridline API key. Optional: without it the server uses the key `gridline login` saved, or its login tool asks you to approve in your browser.",
+          "isRequired": false,
           "isSecret": true,
           "format": "string"
         },

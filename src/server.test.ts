@@ -81,10 +81,11 @@ describe("MCP server over the protocol", () => {
 });
 
 describe("gridline-mcp entry point", () => {
-  test("without GRIDLINE_TOKEN it exits 2 with a plain message on stderr and nothing on stdout", async () => {
+  test("a bad GRIDLINE_AUTH_URL exits 2 with a plain message on stderr and nothing on stdout", async () => {
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env))
       if (value !== undefined && key !== "GRIDLINE_TOKEN") env[key] = value;
+    env.GRIDLINE_AUTH_URL = "http://gridlinegpu.com";
     const child = Bun.spawn(["bun", new URL("./main.ts", import.meta.url).pathname], {
       env,
       stdin: "ignore",
@@ -98,6 +99,56 @@ describe("gridline-mcp entry point", () => {
     ]);
     expect(code).toBe(2);
     expect(out).toBe("");
-    expect(err).toContain("Set GRIDLINE_TOKEN");
+    expect(err).toContain("GRIDLINE_AUTH_URL must be an https URL.");
+  });
+
+  test("without GRIDLINE_TOKEN it starts (GRI-686): tools answer not_logged_in and login is offered", async () => {
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env))
+      if (value !== undefined && key !== "GRIDLINE_TOKEN") env[key] = value;
+    env.GRIDLINE_API_TOKEN_FILE = "/nonexistent/gridline/python-token";
+    const child = Bun.spawn(["bun", new URL("./main.ts", import.meta.url).pathname], {
+      env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
+    send({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "t", version: "0" },
+      },
+    });
+    send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    send({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "list_models", arguments: {} },
+    });
+    await child.stdin.flush();
+    const reader = child.stdout.getReader();
+    let text = "";
+    const deadline = Date.now() + 15_000;
+    while (!text.includes('"id":2') && Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    child.kill();
+    const answer = text
+      .split("\n")
+      .filter((line) => line.includes('"id":2'))
+      .map(
+        (line) =>
+          JSON.parse(line) as { result: { isError: boolean; content: Array<{ text: string }> } },
+      )[0];
+    expect(answer?.result.isError).toBe(true);
+    expect(answer?.result.content[0]?.text).toContain("not_logged_in");
   });
 });

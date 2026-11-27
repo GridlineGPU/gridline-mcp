@@ -1,11 +1,3 @@
-/**
- * A small HTTP client for Gridline's OpenAI-compatible API (https://api.gridlinegpu.com/openai/v1),
- * used by the MCP server's tools. The API key comes from GRIDLINE_TOKEN (the name the docs and the
- * Python SDK use). It is sent only in the Authorization header of requests to the configured base URL
- * and never appears in a result, an error message or a log line: every message that leaves this file
- * is scrubbed of the key first.
- */
-
 import { MCP_VERSION } from "./version.ts";
 
 export const DEFAULT_BASE_URL = "https://api.gridlinegpu.com/openai/v1";
@@ -16,24 +8,21 @@ const USER_AGENT = `gridline-mcp/${MCP_VERSION}`;
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type GridlineConfig = Readonly<{
-  token: string;
+  token: string | null | (() => string | null);
   baseUrl: string;
   fetch: FetchLike;
 }>;
 
+export const NOT_LOGGED_IN_MESSAGE =
+  "Not logged in to Gridline. Call the login tool and ask the user to approve in the browser (or run `gridline login`, or set GRIDLINE_TOKEN), then retry.";
+
 type Env = Readonly<Record<string, string | undefined>>;
 
-/**
- * The client configuration from the environment, or a refusal word. The base URL must be https
- * (http only for localhost, for tests and local development), so the key is never sent in clear text.
- */
 export function configFromEnv(
   env: Env,
   fetchImpl: FetchLike = fetch,
-): GridlineConfig | { error: string } {
-  const token = env[TOKEN_ENV]?.trim() ?? "";
-  if (token === "")
-    return { error: `Set ${TOKEN_ENV} to a Gridline API key (create one in the dashboard).` };
+): (GridlineConfig & { token: string | null }) | { error: string } {
+  const token = env[TOKEN_ENV]?.trim() || null;
   const raw = (env[BASE_URL_ENV]?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
   let url: URL;
   try {
@@ -47,7 +36,6 @@ export function configFromEnv(
   return Object.freeze({ token, baseUrl: raw, fetch: fetchImpl });
 }
 
-/** An API refusal or a transport failure, with the API's own error fields when it sent them. */
 export class GridlineApiError extends Error {
   readonly status: number;
   readonly code: string | null;
@@ -66,7 +54,6 @@ export class GridlineApiError extends Error {
     this.type = fields.type ?? null;
   }
 
-  /** The error as a plain object for a tool result. */
   toJSON(): Record<string, unknown> {
     return {
       error: {
@@ -80,7 +67,6 @@ export class GridlineApiError extends Error {
   }
 }
 
-/** Replace every occurrence of the key in a text (defence in depth: the API never echoes it). */
 export function scrub(text: string, token: string): string {
   return token.length >= 4 ? text.split(token).join("[redacted]") : text;
 }
@@ -90,32 +76,35 @@ export type GridlineClient = Readonly<{
   post(path: string, body?: unknown): Promise<unknown>;
   postForm(path: string, form: FormData): Promise<unknown>;
   delete(path: string): Promise<unknown>;
-  /** A raw response body (file content). */
   getBytes(path: string): Promise<Uint8Array>;
 }>;
 
-/** Path segments are ids chosen by the API or the user: encode them so none can change the route. */
 export function seg(value: string): string {
-  // URL normalisation resolves "." and ".." (and their %2e spellings) away, so refuse them.
   if (/^(?:\.|%2e){1,2}$/i.test(value))
     throw new GridlineApiError(`Not a valid id: ${JSON.stringify(value)}.`, 400);
   return encodeURIComponent(value);
 }
 
 export function createClient(config: GridlineConfig): GridlineClient {
-  const headers = (extra: Record<string, string> = {}) => ({
-    authorization: `Bearer ${config.token}`,
+  const currentToken = (): string => {
+    const token = typeof config.token === "function" ? config.token() : config.token;
+    if (!token) throw new GridlineApiError(NOT_LOGGED_IN_MESSAGE, 401, { code: "not_logged_in" });
+    return token;
+  };
+  const headers = (token: string, extra: Record<string, string> = {}) => ({
+    authorization: `Bearer ${token}`,
     "user-agent": USER_AGENT,
     ...extra,
   });
 
-  async function send(path: string, init: RequestInit): Promise<Response> {
+  async function send(path: string, init: (token: string) => RequestInit): Promise<Response> {
+    const token = currentToken();
     let response: Response;
     try {
-      response = await config.fetch(`${config.baseUrl}${path}`, init);
+      response = await config.fetch(`${config.baseUrl}${path}`, init(token));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new GridlineApiError(scrub(`Request failed: ${message}`, config.token), 0);
+      throw new GridlineApiError(scrub(`Request failed: ${message}`, token), 0);
     }
     if (response.ok) return response;
     const text = await response.text().catch(() => "");
@@ -133,7 +122,7 @@ export function createClient(config: GridlineConfig): GridlineClient {
       typeof error?.message === "string" && error.message !== ""
         ? error.message
         : `HTTP ${response.status}${text === "" ? "" : `: ${text.slice(0, 300)}`}`;
-    throw new GridlineApiError(scrub(message, config.token), response.status, {
+    throw new GridlineApiError(scrub(message, token), response.status, {
       code: typeof error?.code === "string" ? error.code : null,
       param: typeof error?.param === "string" ? error.param : null,
       type: typeof error?.type === "string" ? error.type : null,
@@ -156,25 +145,25 @@ export function createClient(config: GridlineConfig): GridlineClient {
       for (const [key, value] of Object.entries(query ?? {}))
         if (value !== undefined) params.set(key, String(value));
       const suffix = params.size === 0 ? "" : `?${params.toString()}`;
-      return json(await send(`${path}${suffix}`, { method: "GET", headers: headers() }));
+      return json(await send(`${path}${suffix}`, (t) => ({ method: "GET", headers: headers(t) })));
     },
     async post(path, body) {
       return json(
-        await send(path, {
+        await send(path, (t) => ({
           method: "POST",
-          headers: headers({ "content-type": "application/json" }),
+          headers: headers(t, { "content-type": "application/json" }),
           body: JSON.stringify(body ?? {}),
-        }),
+        })),
       );
     },
     async postForm(path, form) {
-      return json(await send(path, { method: "POST", headers: headers(), body: form }));
+      return json(await send(path, (t) => ({ method: "POST", headers: headers(t), body: form })));
     },
     async delete(path) {
-      return json(await send(path, { method: "DELETE", headers: headers() }));
+      return json(await send(path, (t) => ({ method: "DELETE", headers: headers(t) })));
     },
     async getBytes(path) {
-      const response = await send(path, { method: "GET", headers: headers() });
+      const response = await send(path, (t) => ({ method: "GET", headers: headers(t) }));
       return new Uint8Array(await response.arrayBuffer());
     },
   });

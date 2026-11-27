@@ -25,10 +25,29 @@ function recorder(answer: (call: Call) => Response): { fetch: FetchLike; calls: 
 }
 
 describe("configFromEnv", () => {
-  test("needs GRIDLINE_TOKEN; the refusal never echoes anything secret", () => {
+  test("a missing GRIDLINE_TOKEN is not a refusal: the server starts and asks for login", () => {
     const missing = configFromEnv({});
-    expect(missing).toEqual({ error: expect.stringContaining("GRIDLINE_TOKEN") });
-    expect(configFromEnv({ GRIDLINE_TOKEN: "   " })).toHaveProperty("error");
+    expect("error" in missing).toBe(false);
+    if (!("error" in missing)) expect(missing.token).toBeNull();
+    const blank = configFromEnv({ GRIDLINE_TOKEN: "   " });
+    if (!("error" in blank)) expect(blank.token).toBeNull();
+    const set = configFromEnv({ GRIDLINE_TOKEN: ` ${TOKEN} ` });
+    if (!("error" in set)) expect(set.token).toBe(TOKEN);
+  });
+
+  test("without a key every request is refused locally as not_logged_in, and nothing is sent", async () => {
+    const { fetch, calls } = recorder(() => Response.json({}));
+    let session: string | null = null;
+    const client = createClient({ token: () => session, baseUrl: DEFAULT_BASE_URL, fetch });
+    const refused = await client.get("/models").catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(GridlineApiError);
+    expect((refused as GridlineApiError).code).toBe("not_logged_in");
+    expect((refused as GridlineApiError).message).toContain("login tool");
+    expect(calls).toHaveLength(0);
+    session = TOKEN;
+    await client.get("/models");
+    const sent = calls[0]?.init.headers as Record<string, string> | undefined;
+    expect(sent?.authorization).toBe(`Bearer ${TOKEN}`);
   });
 
   test("defaults to the public API and trims a trailing slash", () => {

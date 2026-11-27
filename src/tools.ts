@@ -1,15 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { z } from "zod";
 import { GridlineApiError, type GridlineClient, seg } from "./client.ts";
-
-/**
- * The MCP tools: thin, typed wrappers over Gridline's public, OpenAI-compatible API. Each tool's
- * description says what it costs, so an agent can plan spend before it acts. Three tools spend
- * credit (create_fine_tune, create_batch, create_eval_run without dry_run); they refuse unless the
- * call carries `confirm_spend: true`, which an agent should send only after it has read the quote or
- * the model's price. The guard runs before any request, so a refused call sends nothing.
- */
 
 export type ToolResult = Readonly<{
   content: ReadonlyArray<{ type: "text"; text: string }>;
@@ -20,9 +12,7 @@ export type ToolDef = Readonly<{
   name: string;
   title: string;
   description: string;
-  /** Spends credit: refused without confirm_spend: true (create_eval_run: unless dry_run). */
   spends: boolean;
-  /** Read-only: changes nothing on the account. */
   readOnly: boolean;
   inputSchema: z.ZodRawShape;
   run: (client: GridlineClient, args: Record<string, unknown>) => Promise<unknown>;
@@ -33,13 +23,64 @@ export const PRICING_URL = "https://gridlinegpu.com/pricing";
 const COST_FINE_TUNE = `Costs credit: a fine-tune is charged per 1M trained tokens (training tokens × epochs) at the base model's published fine-tuning price, with the per-job minimum (${PRICING_URL}). When the job starts, its maximum possible cost is held from your credit and the unused part is returned when it ends; a job your credit cannot cover does not start (insufficient_quota). The created job object carries Gridline's quote (an upper bound). Jobs stopped by a platform fault or the time limit are not charged.`;
 const COST_BATCH = `Costs credit: a batch is charged per 1M input and output tokens at the model's published batch price, and at least the model's per-batch minimum (${PRICING_URL}). A batch whose upper bound your credit cannot cover is refused before it runs.`;
 const COST_EVAL_RUN = `Costs credit unless dry_run is true: an eval run is billed as ordinary batches at published batch prices, each at least its model's per-batch minimum (${PRICING_URL}). A run that only uses string_check and text_similarity on a file's own answers creates no batch and costs nothing. Send dry_run: true first to get the quote.`;
+const COST_DISTILLATION = `Costs credit unless dry_run is true: a distillation job runs three stages, each billed as the ordinary batch or fine-tune it is: the teacher's batch over your prompts (batch price, per-batch minimum), the student fine-tune (per trained token, per-job minimum) and, unless run_student_batch is false, a student batch over the held-out prompts (${PRICING_URL}). Send dry_run: true first: it returns the quote (object distillation.quote, with max_total_usd, the sum of each stage's maximum, and each stage's bound) and creates nothing. spend_cap_usd refuses a job whose quote is over it (spend_cap_exceeded).`;
 const FREE = "Free: no charge.";
 
+export const STUDENT_SYSTEM_BYTES = 2_048;
+export const PROMPTS_FILE_BYTES = 64 * 1_048_576;
+const DISTILLATION_JOB_ID = /^distjob-[0-9a-f]{32}$/;
+const PY_SPACE = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001,
+  0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f,
+  0x205f, 0x3000,
+]);
+
+export function studentSystemProblem(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string")
+    return 'student_system is text: the student\'s system message, or "" for none.';
+  if (!value.isWellFormed() || value.includes("\u0000"))
+    return "student_system is text without NUL characters or unpaired surrogates.";
+  let start = 0;
+  while (start < value.length && PY_SPACE.has(value.charCodeAt(start))) start += 1;
+  if (start === value.length)
+    return 'student_system is "" (no system message) or text that is not blank.';
+  if (new TextEncoder().encode(JSON.stringify(value)).byteLength - 2 > STUDENT_SYSTEM_BYTES)
+    return `student_system is at most ${STUDENT_SYSTEM_BYTES.toLocaleString("en-US")} bytes (a newline counts 2).`;
+  return null;
+}
+
+async function uploadPrompts(client: GridlineClient, rawPath: string): Promise<string> {
+  const path = resolve(rawPath);
+  const info = await lstat(path).catch(() => null);
+  if (info === null || info.isSymbolicLink() || !info.isFile())
+    throw new GridlineApiError("The prompts file must be a readable regular file.", 400, {
+      param: "prompts",
+    });
+  if (info.size < 2 || info.size > PROMPTS_FILE_BYTES)
+    throw new GridlineApiError(
+      `The prompts file is empty or over ${PROMPTS_FILE_BYTES} bytes.`,
+      400,
+      { param: "prompts" },
+    );
+  const form = new FormData();
+  form.set("purpose", "batch");
+  form.set("file", new Blob([await readFile(path)], { type: "application/jsonl" }), basename(path));
+  const file = (await client.postForm("/files", form)) as Record<string, unknown>;
+  if (typeof file.id !== "string" || file.id === "")
+    throw new GridlineApiError("The upload answered without a file id.", 502, { param: "prompts" });
+  return file.id;
+}
+
 export const SPEND_GUARD_MESSAGE =
-  "This call spends credit, so it needs confirm_spend: true. Read the quote first (create_eval_run with dry_run: true, the model's price from list_models or " +
+  "This call spends credit, so it needs confirm_spend: true. Read the quote first (create_fine_tune, create_eval_run or create_distillation with dry_run: true, the model's price from list_models or " +
   `${PRICING_URL}), then call again with confirm_spend: true.`;
 
 const id = (what: string) => z.string().min(1).max(200).describe(what);
+const distillationJobId = z
+  .string()
+  .regex(DISTILLATION_JOB_ID)
+  .describe("Distillation job id (distjob-...).");
 const pageArgs = {
   after: z
     .string()
@@ -56,7 +97,6 @@ const confirmSpend = z
     "Must be true for this call to run: you have read the quote or price and accept the charge.",
   );
 
-/** Drop undefined keys and the guard flag before a request body is sent. */
 function body(
   args: Record<string, unknown>,
   omit: readonly string[] = [],
@@ -115,7 +155,7 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "create_fine_tune",
     title: "Create a fine-tuning job",
-    description: `Start a fine-tuning job (OpenAI's /fine_tuning/jobs shape) that trains a LoRA or QLoRA adapter on an open base model and names the result with an ft: id. method: "lora" or "qlora" as a string, or OpenAI's {"type": "supervised", "supervised": {"adapter": "lora", "hyperparameters": {...}}} or {"type": "dpo", "dpo": {"hyperparameters": {"beta": ...}}}. Hyperparameters (n_epochs, batch_size, learning_rate_multiplier, lora_rank, lora_alpha, max_seq_length) go in hyperparameters or inside method, once. ${COST_FINE_TUNE} Requires confirm_spend: true.`,
+    description: `Start a fine-tuning job (OpenAI's /fine_tuning/jobs shape) that trains a LoRA or QLoRA adapter on an open base model and names the result with an ft: id, or quote it with dry_run: true. method: "lora" or "qlora" as a string, or OpenAI's {"type": "supervised", "supervised": {"adapter": "lora", "hyperparameters": {...}}} or {"type": "dpo", "dpo": {"hyperparameters": {"beta": ...}}}. Hyperparameters (n_epochs, batch_size, learning_rate_multiplier, lora_rank, lora_alpha, max_seq_length) go in hyperparameters or inside method, once. ${COST_FINE_TUNE} Creating a job starts it, so send dry_run: true first: it runs the same checks and returns the same quote (object fine_tuning.job.quote, with quote.per_token.max_charge_usd and credit_check) and creates nothing. Requires confirm_spend: true unless dry_run is true.`,
     spends: true,
     readOnly: false,
     inputSchema: {
@@ -133,6 +173,12 @@ const TOOL_LIST: ToolDef[] = [
       suffix: z.string().max(64).optional().describe("A short label in the ft: model name."),
       seed: z.number().int().optional(),
       metadata: z.record(z.string(), z.string()).optional(),
+      dry_run: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: return the quote and the credit check only; nothing is created or charged.",
+        ),
       confirm_spend: confirmSpend,
     },
     run: (client, args) => client.post("/fine_tuning/jobs", body(args)),
@@ -317,6 +363,149 @@ const TOOL_LIST: ToolDef[] = [
       }),
   },
   {
+    name: "create_distillation",
+    title: "Create a distillation job",
+    description: `Run one-call distillation (Gridline's /distillation/jobs): the teacher model answers your prompts in a batch, the answers become a fine-tuning file with held-out rows, the student base is fine-tuned on it, and (unless run_student_batch is false) the new ft: model answers the held-out prompts so you can compare it with the teacher. Give your prompts as prompts_file (a file id from upload_file, purpose "batch") or prompts (a local JSONL path this tool uploads first), not both; one prompt a line: {"messages": [...]} ending with the user's turn, or an OpenAI batch request line. Prompt baking: student_system trains the student on a shorter prompt than the teacher saw, so each request it serves later carries fewer input tokens. Omit it (or null) to keep the full prompt, "" to train with no system message, or text (at most ${STUDENT_SYSTEM_BYTES.toLocaleString("en-US")} bytes, not blank) as the student's short system line; the held-out student batch asks the same shorter prompt and the quote counts it. Unset options take the server's defaults. ${COST_DISTILLATION} Requires confirm_spend: true unless dry_run is true. Then poll get_distillation.`,
+    spends: true,
+    readOnly: false,
+    inputSchema: {
+      teacher: z
+        .string()
+        .min(1)
+        .max(128)
+        .describe("Teacher model id: any chat model list_models shows for you."),
+      student: z.string().min(1).max(128).describe("Student base model id (a fine-tune base)."),
+      prompts_file: id("File id of the prompts (purpose batch, from upload_file).").optional(),
+      prompts: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("Local path of a prompts JSONL to upload instead of prompts_file."),
+      student_system: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'Prompt baking. Omit or null: the student trains on the prompt as the teacher saw it. "": no system message. Text: this short system message instead of yours.',
+        ),
+      n_epochs: z
+        .number()
+        .int()
+        .optional()
+        .describe("Fine-tuning epochs (default: the student's)."),
+      method: z.enum(["lora", "qlora"]).optional().describe('"lora" or "qlora".'),
+      lora_rank: z.number().int().optional().describe("LoRA rank."),
+      max_tokens: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Teacher answer limit (default 1,024 or the teacher's own limit)."),
+      temperature: z.number().min(0).max(2).optional().describe("Teacher temperature, 0 to 2."),
+      validation_split: z
+        .number()
+        .min(0)
+        .lt(1)
+        .optional()
+        .describe("Share of prompts held out, 0 up to 1 (default 0.1)."),
+      run_student_batch: z
+        .boolean()
+        .optional()
+        .describe("Run the ft: model on the held-out prompts (default true)."),
+      keep_truncated: z
+        .boolean()
+        .optional()
+        .describe(
+          "Keep teacher answers cut at max_tokens in the training file (default false: they are left out, still billed).",
+        ),
+      spend_cap_usd: z
+        .number()
+        .positive()
+        .max(10_000)
+        .optional()
+        .describe("Refuse the job if the quote's max_total_usd is over this."),
+      metadata: z.record(z.string(), z.string()).optional(),
+      dry_run: z
+        .boolean()
+        .optional()
+        .describe(
+          "true: return the quote only; no job is created and nothing is charged (a local prompts file is still uploaded, free).",
+        ),
+      confirm_spend: confirmSpend,
+    },
+    run: async (client, args) => {
+      const problem = studentSystemProblem(args.student_system);
+      if (problem !== null) throw new GridlineApiError(problem, 400, { param: "student_system" });
+      if ((args.prompts === undefined) === (args.prompts_file === undefined))
+        throw new GridlineApiError(
+          "Give prompts (a local file) or prompts_file (a file id), not both.",
+          400,
+          { param: "prompts_file" },
+        );
+      const fileId =
+        args.prompts === undefined
+          ? str(args.prompts_file)
+          : await uploadPrompts(client, str(args.prompts));
+      const answer = await client.post(
+        "/distillation/jobs",
+        body({ ...args, prompts_file: fileId }, ["prompts"]),
+      );
+      if (
+        args.dry_run === true &&
+        typeof answer === "object" &&
+        answer !== null &&
+        (answer as Record<string, unknown>).object === "distillation.quote" &&
+        (answer as Record<string, unknown>).prompts_file === undefined
+      )
+        return { ...answer, prompts_file: fileId };
+      return answer;
+    },
+  },
+  {
+    name: "list_distillations",
+    title: "List distillation jobs",
+    description: `List your distillation jobs, newest first. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { ...pageArgs },
+    run: (client, args) =>
+      client.get("/distillation/jobs", {
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+  {
+    name: "get_distillation",
+    title: "Get a distillation job",
+    description: `A distillation job's status and stage, its stages' batch and fine-tune ids, costs, and the ft: model once it succeeds. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { id: distillationJobId },
+    run: (client, args) => client.get(`/distillation/jobs/${seg(str(args.id))}`),
+  },
+  {
+    name: "list_distillation_events",
+    title: "Distillation job events",
+    description: `A distillation job's stage events (transitions, newest first). ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { id: distillationJobId, ...pageArgs },
+    run: (client, args) =>
+      client.get(`/distillation/jobs/${seg(str(args.id))}/events`, {
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+  {
+    name: "cancel_distillation",
+    title: "Cancel a distillation job",
+    description: `Cancel a distillation job; its current stage (a batch or fine-tune) is cancelled too. Stages already billed stay billed: read the job afterwards (get_distillation) for its final state and costs. ${FREE}`,
+    spends: false,
+    readOnly: false,
+    inputSchema: { id: distillationJobId },
+    run: (client, args) => client.post(`/distillation/jobs/${seg(str(args.id))}/cancel`),
+  },
+  {
     name: "request_merged_weights",
     title: "Export merged weights",
     description:
@@ -352,10 +541,15 @@ const TOOL_LIST: ToolDef[] = [
 
 export const TOOLS: readonly ToolDef[] = Object.freeze(TOOL_LIST);
 
-/** Whether a call to this tool must carry confirm_spend: true. */
+const DRY_RUN_TOOLS: ReadonlySet<string> = new Set([
+  "create_fine_tune",
+  "create_eval_run",
+  "create_distillation",
+]);
+
 export function needsConfirm(tool: ToolDef, args: Record<string, unknown>): boolean {
   if (!tool.spends) return false;
-  if (tool.name === "create_eval_run" && args.dry_run === true) return false;
+  if (DRY_RUN_TOOLS.has(tool.name) && args.dry_run === true) return false;
   return args.confirm_spend !== true;
 }
 
@@ -363,7 +557,6 @@ const text = (value: unknown): ToolResult => ({
   content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
 });
 
-/** Run one tool: the spend guard first, then the request; API refusals come back as error results. */
 export async function callTool(
   tool: ToolDef,
   client: GridlineClient,

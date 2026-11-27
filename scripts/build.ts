@@ -2,20 +2,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 
-/**
- * Build the publishable server: one self-contained ES module for Node (`dist/main.js`, every
- * dependency bundled, so the published package has no runtime dependencies), with a Node shebang
- * and the executable bit, plus THIRD_PARTY_NOTICES.md naming each bundled package with its
- * licence text. `bun scripts/build.ts [outdir]` (default: this package's dist/; the notices file
- * goes next to package.json unless an outdir is given, then into it).
- */
-
 const PACKAGE_DIR = resolve(import.meta.dir, "..");
 const SHEBANG = "#!/usr/bin/env node\n";
 
 export type BuildResult = Readonly<{ mainPath: string; noticesPath: string; packages: string[] }>;
 
-/** The package directory (…/node_modules/<name> or …/node_modules/@scope/<name>) of a source path. */
 function packageDirOf(source: string): string | null {
   const parts = source.split(/[\\/]/);
   const at = parts.lastIndexOf("node_modules");
@@ -29,9 +20,7 @@ async function licenceText(dir: string): Promise<string> {
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt", "license", "LICENCE", "license.md"]) {
     try {
       return (await readFile(join(dir, name), "utf8")).trim();
-    } catch {
-      // try the next spelling
-    }
+    } catch {}
   }
   return "(no licence file in the package; see its package.json licence field)";
 }
@@ -58,7 +47,6 @@ export async function buildDist(outdir = join(PACKAGE_DIR, "dist")): Promise<Bui
     await writeFile(mainPath, `${SHEBANG}${code}`);
     await chmod(mainPath, 0o755);
 
-    // Every bundled npm package, from the source map's inputs, with its licence.
     const dirs = new Set<string>();
     for (const source of map.sources) {
       const dir = packageDirOf(resolve(work, source));
