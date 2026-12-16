@@ -71,7 +71,7 @@ describe("published package shape", () => {
     expect(PKG.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MCP_VERSION).toBe(PKG.version);
     expect(PKG.private).toBeUndefined();
-    expect(PKG.bin).toEqual({ "gridline-mcp": "./dist/main.js" });
+    expect(PKG.bin).toEqual({ "gridline-mcp": "dist/main.js" });
     expect(PKG.files).toEqual(["dist/main.js", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]);
     expect(PKG.dependencies).toBeUndefined();
     expect(PKG.license).toBe("MIT");

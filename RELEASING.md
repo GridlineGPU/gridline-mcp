@@ -4,7 +4,7 @@ Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/r
 
 ## One-time setup
 
-1. **npm Automation token** — create a granular or classic npm token that can publish `@gridlinegpu/mcp`, then add it as the repository secret `NPM_TOKEN` (Settings → Secrets and variables → Actions).
+1. **npm trusted publisher (no token)** — on npmjs.com, `@gridlinegpu/mcp` → Settings → Trusted publishing, add GitHub Actions with organization `GridlineGPU`, repository `gridline-mcp`, workflow `release.yml`. The workflow publishes with GitHub OIDC (`permissions.id-token: write`, npm >= 11.5.1); no `NPM_TOKEN` secret is used.
 2. **No MCP Registry secret for OIDC** — `mcp-publisher login github-oidc` uses the workflow’s GitHub Actions OIDC token (`permissions.id-token: write`). That path works for the **organization** namespace `io.github.GridlineGPU/*`. Interactive `mcp-publisher login github` (device flow) cannot prove org ownership today; use this workflow or a PAT with `read:org` instead. See [MCP Registry authentication](https://modelcontextprotocol.io/registry/authentication).
 3. Confirm Actions are enabled for this repository and that tag pushes can run workflows.
 
@@ -16,11 +16,11 @@ Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/r
    ```sh
    git checkout main
    git pull origin main
-   git tag v0.1.8
-   git push origin v0.1.8
+   git tag v0.1.9
+   git push origin v0.1.9
    ```
 
-   Replace `0.1.8` with the version you bumped to. The tag **must** match `package.json` / `server.json` / `src/version.ts` or the workflow fails before publishing.
+   Replace `0.1.9` with the version you bumped to. The tag **must** match `package.json` / `server.json` / `src/version.ts` or the workflow fails before publishing.
 3. Watch the **Release** workflow. It runs tests, builds, `npm publish --access public --provenance`, then `mcp-publisher publish`.
 
 Do not run `npm publish` or `mcp-publisher` locally for a normal release; the tag is the release switch.
