@@ -1,5 +1,5 @@
 # Publish @gridlinegpu/mcp to npm and io.github.GridlineGPU/mcp to the Official MCP Registry.
-# Trigger: push a version tag (v0.1.8). See RELEASING.md.
+# Trigger: push a version tag (v0.1.9). See RELEASING.md.
 name: Release
 
 on:
@@ -57,10 +57,21 @@ jobs:
       - name: Build
         run: bun run build
 
+      # npm trusted publishing (GitHub OIDC) needs npm >= 11.5.1. Node LTS ships a
+      # new enough npm; upgrade only if it does not, so the npm version stays stable.
+      - name: Ensure npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          echo "npm $(npm --version)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)"; then
+            npm install -g npm@^11.5.1
+            echo "upgraded to npm $(npm --version)"
+          fi
+
+      # No NODE_AUTH_TOKEN: npm exchanges the workflow's GitHub OIDC token
+      # (permissions.id-token: write) via the trusted publisher configured on npmjs.com.
       - name: Publish to npm (with provenance)
         run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
