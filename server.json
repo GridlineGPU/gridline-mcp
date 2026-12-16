@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.GridlineGPU/mcp",
   "title": "Gridline",
-  "description": "Post-train open models (fine-tuning, RL, distillation), evaluate and batch them on Gridline.",
+  "description": "Turn the work you do most into a small model you own that continuously improves.",
   "websiteUrl": "https://gridlinegpu.com/docs/mcp",
   "repository": {
     "url": "https://github.com/GridlineGPU/gridline-mcp",
     "source": "github"
   },
-  "version": "0.1.7",
+  "version": "0.1.8",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@gridlinegpu/mcp",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "transport": {
         "type": "stdio"
       },
