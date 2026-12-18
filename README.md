@@ -10,6 +10,7 @@ manage.
 
 - Docs: <https://gridlinegpu.com/docs/agents>
 - Pricing: <https://gridlinegpu.com/pricing>
+- Benchmark: <https://gridlinegpu.com/benchmarks/fda-maude>
 - API base URL: `https://api.gridlinegpu.com/openai/v1`
 
 ## Install
