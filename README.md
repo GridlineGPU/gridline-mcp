@@ -2,11 +2,10 @@
 
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
-Gridline's MCP server. Gridline is a managed post-training and batch inference platform for open
-models. This server lets an AI agent (Claude Code, Claude Desktop or any other MCP client)
-post-train open models (fine-tuning, reinforcement fine-tuning, distillation), evaluate them and run
-batch inference through Gridline's OpenAI-compatible API, with no GPUs, containers or sandboxes to
-manage.
+Gridline's MCP server. Gridline turns the work you do most into a small model you own that
+continuously improves. This server lets an AI agent (Claude Code, Claude Desktop or any other MCP
+client) train, evaluate and run open models through Gridline's OpenAI-compatible API, with no GPUs,
+containers or sandboxes to manage.
 
 - Docs: <https://gridlinegpu.com/docs/agents>
 - Pricing: <https://gridlinegpu.com/pricing>
