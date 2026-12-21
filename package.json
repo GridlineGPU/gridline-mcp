@@ -1,6 +1,6 @@
 {
   "name": "@gridlinegpu/mcp",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Turn the work you do most into a small model you own that continuously improves.",
   "license": "MIT",
   "mcpName": "io.github.GridlineGPU/mcp",
@@ -11,17 +11,16 @@
   },
   "keywords": [
     "mcp",
+    "mcp-server",
     "model-context-protocol",
+    "ai-agents",
     "fine-tuning",
-    "batch",
     "evals",
-    "gridline",
-    "post-training",
-    "reinforcement-learning",
-    "distillation",
-    "batch-inference",
+    "small-models",
+    "custom-models",
+    "open-models",
     "openai-compatible",
-    "open-models"
+    "gridline"
   ],
   "type": "module",
   "bin": {
