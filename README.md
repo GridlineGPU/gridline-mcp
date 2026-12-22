@@ -1,5 +1,7 @@
 # @gridlinegpu/mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gridlinegpu-gridline-mcp-f05d7c55/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gridlinegpu-gridline-mcp-f05d7c55)
+
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
 Gridline's MCP server. Gridline turns the work you do most into a small model you own that
