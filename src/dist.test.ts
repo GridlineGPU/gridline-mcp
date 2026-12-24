@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildDist } from "../scripts/build.ts";
+import { buildDist, type BuildResult } from "../scripts/build.ts";
 import { ACCOUNT_TOOL_NAMES } from "./account.ts";
 import { LOGIN_TOOL_NAME } from "./login.ts";
 import { REMOTE_MCP_URL, serverCard } from "./remote.ts";
@@ -26,13 +26,33 @@ const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 };
 const REPO_URL = "https://github.com/GridlineGPU/gridline-mcp";
 
-async function converse(main: string, messages: object[], wantIds: number[]) {
+const initialize = [
+  {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "dist-test", version: "0.0.0" },
+    },
+  },
+  { jsonrpc: "2.0", method: "notifications/initialized" },
+];
+
+async function converse(
+  main: string,
+  messages: object[],
+  wantIds: number[],
+  env: Record<string, string> = {},
+) {
   const child = Bun.spawn([node ?? "node", main], {
     env: {
       PATH: process.env.PATH ?? "",
       GRIDLINE_TOKEN: "glk_test_dist_0123456789",
       GRIDLINE_API_TOKEN_FILE: join(out, "no-token-file"),
       GRIDLINE_BASE_URL: "http://localhost:9",
+      ...env,
     },
     stdin: "pipe",
     stdout: "pipe",
@@ -160,8 +180,12 @@ describe("published package shape", () => {
 });
 
 describe.skipIf(node === null)("dist/main.js under Node", () => {
+  let result: BuildResult;
+  beforeAll(async () => {
+    result = await buildDist(out);
+  }, 60_000);
+
   test("builds one executable ES module with a Node shebang, and the notices", async () => {
-    const result = await buildDist(out);
     const code = readFileSync(result.mainPath, "utf8");
     expect(code.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(code).not.toContain("#!/usr/bin/env bun");
@@ -176,23 +200,9 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
   }, 60_000);
 
   test("answers MCP initialize and tools/list over stdio", async () => {
-    const main = join(out, "main.js");
     const { answers, stderr } = await converse(
-      main,
-      [
-        {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "dist-test", version: "0.0.0" },
-          },
-        },
-        { jsonrpc: "2.0", method: "notifications/initialized" },
-        { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
-      ],
+      result.mainPath,
+      [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }],
       [1, 2],
     );
     const init = answers.get(1)?.result as { serverInfo?: { name?: string } } | undefined;
@@ -205,8 +215,48 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     expect(stderr).not.toContain("glk_test_dist_0123456789");
   }, 60_000);
 
+  async function toolError(params: object, env: Record<string, string>) {
+    const { answers } = await converse(
+      result.mainPath,
+      [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/call", params }],
+      [1, 2],
+      env,
+    );
+    const reply = answers.get(2)?.result as { isError: boolean; content: [{ text: string }] };
+    expect(reply.isError).toBe(true);
+    return JSON.parse(reply.content[0].text).error;
+  }
+
+  test("preserves not_logged_in over stdio without a key", async () => {
+    const error = await toolError({ name: "list_models", arguments: {} }, { GRIDLINE_TOKEN: "" });
+    expect(error).toMatchObject({ status: 401, code: "not_logged_in" });
+  });
+
+  test("preserves API error fields over stdio", async () => {
+    const error = {
+      message: "Missing batch",
+      code: "not_found",
+      param: "id",
+      type: "invalid_request_error",
+    };
+    const api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ error }, { status: 404 }),
+    });
+    try {
+      const received = await toolError(
+        { name: "get_batch", arguments: { id: "batch_missing" } },
+        { GRIDLINE_BASE_URL: api.url.href },
+      );
+      expect(received).toEqual({ ...error, status: 404 });
+    } finally {
+      api.stop(true);
+    }
+  });
+
   test("a bad GRIDLINE_BASE_URL exits 2 under Node with a plain message", async () => {
-    const child = Bun.spawn([node ?? "node", join(out, "main.js")], {
+    const child = Bun.spawn([node ?? "node", result.mainPath], {
       env: { PATH: process.env.PATH ?? "", GRIDLINE_BASE_URL: "http://example.test/v1" },
       stdin: "ignore",
       stdout: "pipe",

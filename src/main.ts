@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createAccountTools } from "./account.ts";
-import { configFromEnv, createClient } from "./client.ts";
 import {
   authUrlFromEnv,
   createLogin,
@@ -9,7 +8,8 @@ import {
   type Session,
   tokenFilePath,
 } from "./login.ts";
-import { createServer } from "./server.ts";
+// Use the server re-exports so Bun bundles a single GridlineApiError constructor.
+import { configFromEnv, createClient, createServer } from "./server.ts";
 
 async function main(): Promise<void> {
   const config = configFromEnv(process.env);
