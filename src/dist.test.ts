@@ -26,18 +26,33 @@ const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 };
 const REPO_URL = "https://github.com/GridlineGPU/gridline-mcp";
 
+const initialize = [
+  {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "dist-test", version: "0.0.0" },
+    },
+  },
+  { jsonrpc: "2.0", method: "notifications/initialized" },
+];
+
 async function converse(
   main: string,
   messages: object[],
   wantIds: number[],
-  baseUrl = "http://localhost:9",
+  env: Record<string, string> = {},
 ) {
   const child = Bun.spawn([node ?? "node", main], {
     env: {
       PATH: process.env.PATH ?? "",
       GRIDLINE_TOKEN: "glk_test_dist_0123456789",
       GRIDLINE_API_TOKEN_FILE: join(out, "no-token-file"),
-      GRIDLINE_BASE_URL: baseUrl,
+      GRIDLINE_BASE_URL: "http://localhost:9",
+      ...env,
     },
     stdin: "pipe",
     stdout: "pipe",
@@ -188,20 +203,7 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     const main = join(out, "main.js");
     const { answers, stderr } = await converse(
       main,
-      [
-        {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "dist-test", version: "0.0.0" },
-          },
-        },
-        { jsonrpc: "2.0", method: "notifications/initialized" },
-        { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
-      ],
+      [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }],
       [1, 2],
     );
     const init = answers.get(1)?.result as { serverInfo?: { name?: string } } | undefined;
@@ -213,6 +215,46 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     );
     expect(stderr).not.toContain("glk_test_dist_0123456789");
   }, 60_000);
+
+  async function toolError(params: object, env: Record<string, string>) {
+    const { answers } = await converse(
+      result.mainPath,
+      [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/call", params }],
+      [1, 2],
+      env,
+    );
+    const reply = answers.get(2)?.result as { isError: boolean; content: [{ text: string }] };
+    expect(reply.isError).toBe(true);
+    return JSON.parse(reply.content[0].text).error;
+  }
+
+  test("preserves not_logged_in over stdio without a key", async () => {
+    const error = await toolError({ name: "list_models", arguments: {} }, { GRIDLINE_TOKEN: "" });
+    expect(error).toMatchObject({ status: 401, code: "not_logged_in" });
+  });
+
+  test("preserves API error fields over stdio", async () => {
+    const error = {
+      message: "Missing batch",
+      code: "not_found",
+      param: "id",
+      type: "invalid_request_error",
+    };
+    const api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ error }, { status: 404 }),
+    });
+    try {
+      const received = await toolError(
+        { name: "get_batch", arguments: { id: "batch_missing" } },
+        { GRIDLINE_BASE_URL: api.url.href },
+      );
+      expect(received).toEqual({ ...error, status: 404 });
+    } finally {
+      api.stop(true);
+    }
+  });
 
   test("quotes a distillation with a nonempty student_system over stdio", async () => {
     const args = {
@@ -243,7 +285,7 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
           },
         ],
         [1],
-        server.url.origin,
+        { GRIDLINE_BASE_URL: server.url.origin },
       );
       expect(answers.get(1)?.result).toMatchObject({
         content: [{ type: "text", text: expect.stringContaining("distillation.quote") }],
