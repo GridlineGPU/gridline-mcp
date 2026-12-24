@@ -375,6 +375,7 @@ describe("distillation tools (GRI-705 follow-up)", () => {
       [null, { student_system: null }],
       ["", { student_system: "" }],
       ["Answer in JSON.", { student_system: "Answer in JSON." }],
+      ["\u{1F600}", { student_system: "\u{1F600}" }],
       [undefined, {}],
     ] as const) {
       const { calls, client } = api();
@@ -395,6 +396,7 @@ describe("distillation tools (GRI-705 follow-up)", () => {
       ["   \t", 'student_system is "" (no system message) or text that is not blank.'],
       ["a\u0000b", "student_system is text without NUL characters or unpaired surrogates."],
       ["a\ud800", "student_system is text without NUL characters or unpaired surrogates."],
+      ["\udc00b", "student_system is text without NUL characters or unpaired surrogates."],
       [huge, "student_system is at most 2,048 bytes (a newline counts 2)."],
       [7, 'student_system is text: the student\'s system message, or "" for none.'],
     ] as const) {

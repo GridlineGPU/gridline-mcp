@@ -39,7 +39,7 @@ export function studentSystemProblem(value: unknown): string | null {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string")
     return 'student_system is text: the student\'s system message, or "" for none.';
-  if (!value.isWellFormed() || value.includes("\u0000"))
+  if (/[\u0000\p{Surrogate}]/u.test(value))
     return "student_system is text without NUL characters or unpaired surrogates.";
   let start = 0;
   while (start < value.length && PY_SPACE.has(value.charCodeAt(start))) start += 1;

@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildDist } from "../scripts/build.ts";
+import { buildDist, type BuildResult } from "../scripts/build.ts";
 import { ACCOUNT_TOOL_NAMES } from "./account.ts";
 import { LOGIN_TOOL_NAME } from "./login.ts";
 import { REMOTE_MCP_URL, serverCard } from "./remote.ts";
@@ -26,13 +26,18 @@ const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 };
 const REPO_URL = "https://github.com/GridlineGPU/gridline-mcp";
 
-async function converse(main: string, messages: object[], wantIds: number[]) {
+async function converse(
+  main: string,
+  messages: object[],
+  wantIds: number[],
+  baseUrl = "http://localhost:9",
+) {
   const child = Bun.spawn([node ?? "node", main], {
     env: {
       PATH: process.env.PATH ?? "",
       GRIDLINE_TOKEN: "glk_test_dist_0123456789",
       GRIDLINE_API_TOKEN_FILE: join(out, "no-token-file"),
-      GRIDLINE_BASE_URL: "http://localhost:9",
+      GRIDLINE_BASE_URL: baseUrl,
     },
     stdin: "pipe",
     stdout: "pipe",
@@ -160,8 +165,12 @@ describe("published package shape", () => {
 });
 
 describe.skipIf(node === null)("dist/main.js under Node", () => {
-  test("builds one executable ES module with a Node shebang, and the notices", async () => {
-    const result = await buildDist(out);
+  let result: BuildResult;
+  beforeAll(async () => {
+    result = await buildDist(out);
+  }, 60_000);
+
+  test("builds one executable ES module with a Node shebang, and the notices", () => {
     const code = readFileSync(result.mainPath, "utf8");
     expect(code.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(code).not.toContain("#!/usr/bin/env bun");
@@ -203,6 +212,46 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
       [...TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
     );
     expect(stderr).not.toContain("glk_test_dist_0123456789");
+  }, 60_000);
+
+  test("quotes a distillation with a nonempty student_system over stdio", async () => {
+    const args = {
+      teacher: "t",
+      student: "s",
+      prompts_file: `file-${"a".repeat(32)}`,
+      student_system: "Be concise",
+      dry_run: true,
+    };
+    const requests: unknown[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        requests.push(await request.json());
+        return Response.json({ object: "distillation.quote" });
+      },
+    });
+    try {
+      const { answers } = await converse(
+        join(out, "main.js"),
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "create_distillation", arguments: args },
+          },
+        ],
+        [1],
+        server.url.origin,
+      );
+      expect(answers.get(1)?.result).toMatchObject({
+        content: [{ type: "text", text: expect.stringContaining("distillation.quote") }],
+      });
+      expect(requests).toEqual([args]);
+    } finally {
+      server.stop(true);
+    }
   }, 60_000);
 
   test("a bad GRIDLINE_BASE_URL exits 2 under Node with a plain message", async () => {
