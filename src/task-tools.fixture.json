@@ -1,0 +1,898 @@
+{
+  "ids": {
+    "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "file-dddddddddddddddddddddddddddddddd",
+    "job": "distjob-ffffffffffffffffffffffffffffffff",
+    "missing_task": "task-00000000000000000000000000000000"
+  },
+  "spec": {
+    "instruction": "Sort the support ticket.",
+    "output": {
+      "type": "label",
+      "labels": [
+        "billing",
+        "refund",
+        "account",
+        "bug"
+      ]
+    }
+  },
+  "teacher": "qwen3.8-27b",
+  "student": "qwen3.5-9b",
+  "spend_cap_usd": 5,
+  "options": {
+    "n_epochs": 2,
+    "lora_rank": 16
+  },
+  "metadata": {
+    "team": "support"
+  },
+  "data": {
+    "prompts_file": "file-dddddddddddddddddddddddddddddddd"
+  },
+  "dataset_data": {
+    "dataset": {
+      "id": "tickets",
+      "version": "v1"
+    }
+  },
+  "create_body": {
+    "name": "tickets",
+    "spec": {
+      "instruction": "Sort the support ticket.",
+      "output": {
+        "type": "label",
+        "labels": [
+          "billing",
+          "refund",
+          "account",
+          "bug"
+        ]
+      }
+    },
+    "teacher": "qwen3.8-27b",
+    "student": "qwen3.5-9b",
+    "data": {
+      "prompts_file": "file-dddddddddddddddddddddddddddddddd"
+    },
+    "options": {
+      "n_epochs": 2,
+      "lora_rank": 16
+    },
+    "spend_cap_usd": 5.0,
+    "metadata": {
+      "team": "support"
+    }
+  },
+  "task": {
+    "object": "task",
+    "id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "tickets",
+    "created_at": 1700000000,
+    "updated_at": 1700000600,
+    "spec": {
+      "instruction": "Sort the support ticket.",
+      "output": {
+        "type": "label",
+        "labels": [
+          "billing",
+          "refund",
+          "account",
+          "bug"
+        ]
+      }
+    },
+    "teacher": "qwen3.8-27b",
+    "student": "qwen3.5-9b",
+    "options": {},
+    "inputs": [
+      {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "held_out": {
+      "source": {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      },
+      "validation_split": 0.1,
+      "split_seed": 0
+    },
+    "live": {
+      "version": 1,
+      "model": "ft:qwen3.5-9b:synthetic",
+      "serving": "batch",
+      "since": 1700000600
+    },
+    "serving": "batch",
+    "latest_version": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "succeeded",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": "ft:qwen3.5-9b:synthetic",
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": 1700000600
+    },
+    "metadata": {
+      "team": "support"
+    }
+  },
+  "version": {
+    "object": "task.version",
+    "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "number": 1,
+    "parent": null,
+    "reason": "create",
+    "status": "succeeded",
+    "live": true,
+    "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+    "fine_tuned_model": "ft:qwen3.5-9b:synthetic",
+    "inputs": [
+      {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "held_out": {
+      "source": {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      },
+      "validation_split": 0.1,
+      "split_seed": 0
+    },
+    "rows": null,
+    "report": null,
+    "scores": null,
+    "promote": null,
+    "costs": {
+      "total_usd": 1.25
+    },
+    "quote": null,
+    "created_at": 1700000000,
+    "finished_at": 1700000600
+  },
+  "versions": {
+    "queued": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "queued",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "running": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "running",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "cancelling": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "cancelling",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "waiting_for_capacity": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "waiting_for_capacity",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "succeeded": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "succeeded",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": "ft:qwen3.5-9b:synthetic",
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": 1700000600
+    },
+    "failed": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "failed",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": 1700000600
+    },
+    "cancelled": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "cancelled",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": 1700000600
+    },
+    "awaiting_review": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "awaiting_review",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "awaiting_decision": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "awaiting_decision",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "expired": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 1,
+      "parent": null,
+      "reason": "create",
+      "status": "expired",
+      "live": true,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    }
+  },
+  "dry_run": {
+    "object": "task.dry_run",
+    "name": "tickets",
+    "input": {
+      "kind": "prompts_file",
+      "file": "file-dddddddddddddddddddddddddddddddd"
+    },
+    "version": {
+      "object": "distillation.quote",
+      "spend_cap_usd": 5
+    }
+  },
+  "deleted": {
+    "object": "task.deleted",
+    "id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "deleted": true
+  },
+  "list": {
+    "object": "list",
+    "data": [
+      {
+        "object": "task",
+        "id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "name": "tickets",
+        "created_at": 1700000000,
+        "updated_at": 1700000600,
+        "spec": {
+          "instruction": "Sort the support ticket.",
+          "output": {
+            "type": "label",
+            "labels": [
+              "billing",
+              "refund",
+              "account",
+              "bug"
+            ]
+          }
+        },
+        "teacher": "qwen3.8-27b",
+        "student": "qwen3.5-9b",
+        "options": {},
+        "inputs": [
+          {
+            "kind": "prompts_file",
+            "file": "file-dddddddddddddddddddddddddddddddd"
+          }
+        ],
+        "held_out": {
+          "source": {
+            "kind": "prompts_file",
+            "file": "file-dddddddddddddddddddddddddddddddd"
+          },
+          "validation_split": 0.1,
+          "split_seed": 0
+        },
+        "live": null,
+        "serving": "batch",
+        "latest_version": null,
+        "metadata": {
+          "team": "support"
+        }
+      }
+    ],
+    "first_id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "last_id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "has_more": false
+  },
+  "version_list": {
+    "object": "list",
+    "data": [
+      {
+        "object": "task.version",
+        "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "number": 1,
+        "parent": null,
+        "reason": "create",
+        "status": "succeeded",
+        "live": true,
+        "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+        "fine_tuned_model": "ft:qwen3.5-9b:synthetic",
+        "inputs": [
+          {
+            "kind": "prompts_file",
+            "file": "file-dddddddddddddddddddddddddddddddd"
+          }
+        ],
+        "held_out": {
+          "source": {
+            "kind": "prompts_file",
+            "file": "file-dddddddddddddddddddddddddddddddd"
+          },
+          "validation_split": 0.1,
+          "split_seed": 0
+        },
+        "rows": null,
+        "report": null,
+        "scores": null,
+        "promote": null,
+        "costs": {
+          "total_usd": 1.25
+        },
+        "quote": null,
+        "created_at": 1700000000,
+        "finished_at": 1700000600
+      }
+    ],
+    "has_more": false
+  },
+  "refusals": {
+    "flag_off": {
+      "status": 404,
+      "body": {
+        "error": {
+          "message": "Unknown route.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "not_found"
+        }
+      }
+    },
+    "task_not_found": {
+      "status": 404,
+      "body": {
+        "error": {
+          "message": "No such task.",
+          "type": "invalid_request_error",
+          "param": "task_id",
+          "code": "not_found"
+        }
+      }
+    },
+    "version_not_found": {
+      "status": 404,
+      "body": {
+        "error": {
+          "message": "No such task version.",
+          "type": "invalid_request_error",
+          "param": "version",
+          "code": "not_found"
+        }
+      }
+    },
+    "task_limit": {
+      "status": 429,
+      "body": {
+        "error": {
+          "message": "This account holds the most tasks allowed (50); delete one first.",
+          "type": "requests",
+          "param": null,
+          "code": "rate_limit_exceeded"
+        }
+      }
+    },
+    "task_version_open": {
+      "status": 409,
+      "body": {
+        "error": {
+          "message": "A version of this task is still running; cancel its distillation job or wait for it to end.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "invalid_state"
+        }
+      }
+    },
+    "not_promotable": {
+      "status": 409,
+      "body": {
+        "error": {
+          "message": "Version 1 is failed; only a succeeded version with a model can go live.",
+          "type": "invalid_request_error",
+          "param": "version",
+          "code": "invalid_state"
+        }
+      }
+    },
+    "budget": {
+      "status": 400,
+      "body": {
+        "error": {
+          "message": "The quote is over spend_cap_usd.",
+          "type": "invalid_request_error",
+          "param": "spend_cap_usd",
+          "code": "spend_cap_exceeded"
+        }
+      }
+    },
+    "schema_keyword": {
+      "status": 400,
+      "body": {
+        "error": {
+          "message": "task.output.schema is not a valid JSON Schema: strict mode: unknown keyword: \"sk-provider-SYNTHETIC-do-not-echo\"",
+          "type": "invalid_request_error",
+          "param": "task.output.schema",
+          "code": "invalid_request"
+        }
+      }
+    },
+    "credential_in_message": {
+      "status": 400,
+      "body": {
+        "error": {
+          "message": "Unsupported parameter: task.sk-provider-SYNTHETIC-do-not-echo.",
+          "type": "invalid_request_error",
+          "param": "task.sk-provider-SYNTHETIC-do-not-echo",
+          "code": "invalid_request",
+          "reason": "sk-provider-SYNTHETIC-do-not-echo"
+        }
+      }
+    },
+    "credential_unknown_code": {
+      "status": 422,
+      "body": {
+        "error": {
+          "message": "bad sk-provider-SYNTHETIC-do-not-echo",
+          "type": "x",
+          "param": "options.sk-provider-SYNTHETIC-do-not-echo",
+          "code": "sk-provider-SYNTHETIC-do-not-echo"
+        }
+      }
+    },
+    "invalid_file": {
+      "status": 400,
+      "body": {
+        "error": {
+          "message": "The prompts file has too few training rows after the validation split.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "invalid_file_format"
+        }
+      }
+    },
+    "held_out_expired": {
+      "status": 409,
+      "body": {
+        "error": {
+          "message": "The task's held-out dataset tickets/v1 has expired, so a new version could not be compared with the live one.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "invalid_state"
+        }
+      }
+    }
+  },
+  "improve_body": {
+    "data": {
+      "dataset": {
+        "id": "tickets",
+        "version": "v1"
+      }
+    },
+    "options": {
+      "n_epochs": 3
+    },
+    "spend_cap_usd": 5.0
+  },
+  "improved_task": {
+    "object": "task",
+    "id": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "tickets",
+    "created_at": 1700000000,
+    "updated_at": 1700000600,
+    "spec": {
+      "instruction": "Sort the support ticket.",
+      "output": {
+        "type": "label",
+        "labels": [
+          "billing",
+          "refund",
+          "account",
+          "bug"
+        ]
+      }
+    },
+    "teacher": "qwen3.8-27b",
+    "student": "qwen3.5-9b",
+    "options": {},
+    "inputs": [
+      {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      }
+    ],
+    "held_out": {
+      "source": {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      },
+      "validation_split": 0.1,
+      "split_seed": 0
+    },
+    "live": {
+      "version": 1,
+      "model": "ft:qwen3.5-9b:synthetic",
+      "serving": "batch",
+      "since": 1700000600
+    },
+    "serving": "batch",
+    "latest_version": {
+      "object": "task.version",
+      "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "number": 2,
+      "parent": 1,
+      "reason": "improve",
+      "status": "queued",
+      "live": false,
+      "distillation_job": "distjob-ffffffffffffffffffffffffffffffff",
+      "fine_tuned_model": null,
+      "inputs": [
+        {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "held_out": {
+        "source": {
+          "kind": "prompts_file",
+          "file": "file-dddddddddddddddddddddddddddddddd"
+        },
+        "validation_split": 0.1,
+        "split_seed": 0
+      },
+      "rows": null,
+      "report": null,
+      "scores": null,
+      "promote": null,
+      "costs": {
+        "total_usd": 1.25
+      },
+      "quote": null,
+      "created_at": 1700000000,
+      "finished_at": null
+    },
+    "metadata": {
+      "team": "support"
+    }
+  },
+  "improve_dry_run": {
+    "object": "task.improve.dry_run",
+    "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "number": 2,
+    "input": {
+      "dataset": {
+        "id": "tickets",
+        "version": "v1"
+      }
+    },
+    "held_out": {
+      "source": {
+        "kind": "prompts_file",
+        "file": "file-dddddddddddddddddddddddddddddddd"
+      },
+      "validation_split": 0.1,
+      "split_seed": 0
+    },
+    "version": {
+      "object": "distillation.quote",
+      "max_total_usd": "3.125000",
+      "spend_cap_usd": "5.000000",
+      "within_cap": true,
+      "dry_run": true
+    }
+  },
+  "secret": "sk-provider-SYNTHETIC-do-not-echo"
+}

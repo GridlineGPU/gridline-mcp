@@ -23,8 +23,7 @@ import {
   tokenFilePath,
   writeTokenFile,
 } from "./login.ts";
-import { createServer } from "./server.ts";
-import { TOOLS } from "./tools.ts";
+import { createServer, LOCAL_TOOLS } from "./server.ts";
 
 const KEY = `gla_${"k".repeat(43)}`;
 const OLD_KEY = `gla_${"o".repeat(43)}`;
@@ -34,7 +33,13 @@ const root = mkdtempSync(join(tmpdir(), "gridline-mcp-login-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let folders = 0;
 const freshFile = () => join(root, `f${++folders}`, "gridline", "python-token");
-const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+const POLL_SECONDS = 3;
+const SETTLE_LIMIT_MS = 4_000;
+const sleepUntilSettled = async (ms: number) => {
+  if (ms === POLL_SECONDS * 1000) return;
+  await new Promise((resolve) => setTimeout(resolve, SETTLE_LIMIT_MS));
+  throw new Error(`the login attempt did not settle within ${SETTLE_LIMIT_MS} ms`);
+};
 
 type Call = {
   method: string;
@@ -74,7 +79,7 @@ function fakeAuth(
           verification_uri_complete:
             options.approvalUrl ?? `${ORIGIN}/cli/auth?user_code=62BF-4F54-ADA9-D152-92AE`,
           expires_in: 600,
-          interval: 5,
+          interval: POLL_SECONDS,
         },
         { status: 201 },
       );
@@ -116,7 +121,7 @@ function controller(fake: ReturnType<typeof fakeAuth>, session: Session, tokenFi
     tokenFile,
     session,
     fetch: fake.fetch,
-    sleep: async () => {},
+    sleep: sleepUntilSettled,
     openBrowser: (url) => opened.push(url),
   });
   return { login, opened, tokenFile };
@@ -189,7 +194,6 @@ describe("login", () => {
       scopes: ["read", "auth:write"],
     });
 
-    await tick();
     const second = await login.login({ wait_seconds: 5 });
     expect(second).toMatchObject({ status: "logged_in", token_file: tokenFile });
     expect(session).toEqual({ token: KEY, source: "login" });
@@ -230,7 +234,6 @@ describe("login", () => {
     const session: Session = { token: null, source: null };
     const { login, tokenFile } = controller(fake, session);
     await login.login({});
-    await tick();
     expect(await login.login({})).toMatchObject({
       status: "failed",
       error: { code: "access_denied" },
@@ -265,7 +268,6 @@ describe("login", () => {
     const session: Session = { token: null, source: null };
     const { login, tokenFile } = controller(fake, session);
     await login.login({});
-    await tick();
     expect(await login.login({})).toMatchObject({
       status: "failed",
       error: { code: "remote_contract_invalid" },
@@ -300,7 +302,7 @@ describe("login over the protocol", () => {
 
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
-      [...TOOLS.map((t) => t.name), LOGIN_TOOL_NAME].sort(),
+      [...LOCAL_TOOLS.map((t) => t.name), LOGIN_TOOL_NAME].sort(),
     );
     expect(client.getInstructions()).toContain("not_logged_in");
 
@@ -313,7 +315,6 @@ describe("login over the protocol", () => {
     expect(
       JSON.parse((started.content as Array<{ text: string }>)[0]?.text ?? "{}").user_code,
     ).toBe("62BF-4F54-ADA9-D152-92AE");
-    await tick();
     const done = await client.callTool({ name: LOGIN_TOOL_NAME, arguments: { wait_seconds: 1 } });
     expect((done.content as Array<{ text: string }>)[0]?.text).toContain("logged_in");
     expect((done.content as Array<{ text: string }>)[0]?.text).not.toContain(KEY);

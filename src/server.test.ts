@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createAccountTools } from "./account.ts";
 import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
-import { createServer, SERVER_NAME } from "./server.ts";
-import { TOOLS } from "./tools.ts";
+import { REMOTE_TOOLS } from "./remote-tools.ts";
+import { createServer, LOCAL_TOOLS, SERVER_NAME } from "./server.ts";
+import { TASK_TOOLS } from "./task-tools.ts";
+import type { ToolDef } from "./tools.ts";
 
 const TOKEN = "glk_test_server_0123456789";
 
-async function connected(fetch: FetchLike) {
-  const server = createServer(createClient({ token: TOKEN, baseUrl: DEFAULT_BASE_URL, fetch }));
+async function connected(fetch: FetchLike, tools?: readonly ToolDef[]) {
+  const server = createServer(
+    createClient({ token: TOKEN, baseUrl: DEFAULT_BASE_URL, fetch }),
+    undefined,
+    [],
+    tools === undefined ? {} : { tools },
+  );
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -21,10 +29,10 @@ describe("MCP server over the protocol", () => {
     expect(client.getServerVersion()?.name).toBe(SERVER_NAME);
     expect(client.getInstructions()).toContain("confirm_spend: true");
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+    expect(tools.map((t) => t.name).sort()).toEqual(LOCAL_TOOLS.map((t) => t.name).sort());
     for (const t of tools) {
       expect(t.inputSchema.type).toBe("object");
-      const spends = TOOLS.find((x) => x.name === t.name)?.spends === true;
+      const spends = LOCAL_TOOLS.find((x) => x.name === t.name)?.spends === true;
       expect(Object.keys(t.inputSchema.properties ?? {}).includes("confirm_spend")).toBe(spends);
     }
     const ft = tools.find((t) => t.name === "create_fine_tune");
@@ -32,6 +40,52 @@ describe("MCP server over the protocol", () => {
     expect(tools.find((t) => t.name === "get_batch")?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((t) => t.name === "create_batch")?.annotations?.readOnlyHint).toBe(false);
     await client.close();
+  });
+
+  test("every tool that spends credit carries the destructive hint", async () => {
+    const { client } = await connected(async () => Response.json({}));
+    const { tools } = await client.listTools();
+    await client.close();
+    const hinted = tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name);
+    for (const t of LOCAL_TOOLS.filter((tool) => tool.spends)) expect(hinted).toContain(t.name);
+    for (const name of ["list_models", "upload_file", "get_batch"])
+      expect(hinted).not.toContain(name);
+  });
+
+  test("of the account tools only revoke_key is destructive", async () => {
+    const api = createClient({
+      token: "glk_test_server",
+      baseUrl: DEFAULT_BASE_URL,
+      fetch: async () => Response.json({}),
+    });
+    const account = createAccountTools({
+      authUrl: "https://gridlinegpu.com",
+      tokenFile: "/nonexistent/token",
+      session: { token: null, source: null },
+      fetch: async () => Response.json({}),
+    });
+    const server = createServer(api, undefined, account, { tools: [] });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const { tools } = await client.listTools();
+    await client.close();
+    expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(
+      ["revoke_key"],
+    );
+  });
+
+  test("the local server serves the hosted server's task tools, identical", async () => {
+    const listed = async (tools?: readonly ToolDef[]) => {
+      const { client } = await connected(async () => Response.json({}), tools);
+      const names = TASK_TOOLS.map((t) => t.name);
+      const served = (await client.listTools()).tools.filter((t) => names.includes(t.name));
+      await client.close();
+      return served;
+    };
+    const local = await listed();
+    expect(local.map((t) => t.name)).toEqual(TASK_TOOLS.map((t) => t.name));
+    expect(local).toEqual(await listed([...REMOTE_TOOLS, ...TASK_TOOLS]));
   });
 
   test("a tool call reaches the API and returns its JSON; the key stays in the header", async () => {

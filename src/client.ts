@@ -78,8 +78,10 @@ export type GridlineClient = Readonly<{
   get(path: string, query?: Record<string, string | number | undefined>): Promise<unknown>;
   post(path: string, body?: unknown): Promise<unknown>;
   postForm(path: string, form: FormData): Promise<unknown>;
+  patch(path: string, body: unknown): Promise<unknown>;
   delete(path: string): Promise<unknown>;
   getBytes(path: string): Promise<Uint8Array>;
+  getMergedFileUrl(path: string): Promise<{ url: string; requires_authorization: boolean }>;
 }>;
 
 export function seg(value: string): string {
@@ -108,12 +110,14 @@ export function createClient(config: GridlineConfig): GridlineClient {
     const token = currentToken();
     let response: Response;
     try {
-      response = await config.fetch(`${config.baseUrl}${path}`, init(token));
+      const request = init(token);
+      response = await config.fetch(`${config.baseUrl}${path}`, request);
+      if (response.ok || (request.redirect === "manual" && response.status === 302))
+        return response;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new GridlineApiError(scrub(`Request failed: ${message}`, token), 0);
     }
-    if (response.ok) return response;
     const text = await response.text().catch(() => "");
     let parsed: unknown = null;
     try {
@@ -163,6 +167,15 @@ export function createClient(config: GridlineConfig): GridlineClient {
         })),
       );
     },
+    async patch(path, body) {
+      return json(
+        await send(path, (t) => ({
+          method: "PATCH",
+          headers: headers(t, { "content-type": "application/json" }),
+          body: JSON.stringify(body),
+        })),
+      );
+    },
     async postForm(path, form) {
       return json(await send(path, (t) => ({ method: "POST", headers: headers(t), body: form })));
     },
@@ -172,6 +185,32 @@ export function createClient(config: GridlineConfig): GridlineClient {
     async getBytes(path) {
       const response = await send(path, (t) => ({ method: "GET", headers: headers(t) }));
       return new Uint8Array(await response.arrayBuffer());
+    },
+    async getMergedFileUrl(path) {
+      const response = await send(path, (t) => ({
+        method: "GET",
+        headers: headers(t),
+        redirect: "manual",
+      }));
+      await response.body?.cancel();
+      if (response.status === 302) {
+        const location = response.headers.get("location");
+        let url: URL;
+        try {
+          url = new URL(location ?? "");
+        } catch {
+          throw new GridlineApiError("The API returned an invalid download URL.", 502);
+        }
+        if (url.protocol !== "https:" || url.username || url.password)
+          throw new GridlineApiError("The API returned an invalid download URL.", 502);
+        return { url: url.href, requires_authorization: false };
+      }
+      if (
+        response.status === 200 &&
+        response.headers.get("content-type")?.split(";")[0] === "application/yaml"
+      )
+        return { url: `${config.baseUrl}${path}`, requires_authorization: true };
+      throw new GridlineApiError("The API returned an unexpected merged file response.", 502);
     },
   });
 }

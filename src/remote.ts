@@ -2,6 +2,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createClient, type FetchLike } from "./client.ts";
 import { REMOTE_TOOLS } from "./remote-tools.ts";
 import { createServer } from "./server.ts";
+import type { ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
 export const REMOTE_MCP_URL = "https://api.gridlinegpu.com/mcp";
@@ -116,6 +117,7 @@ export type RemoteOptions = Readonly<{
   fetch: FetchLike;
   forwardHeaders?: (request: Request) => Record<string, string>;
   deadlineMs?: number;
+  tools?: readonly ToolDef[];
 }>;
 
 export function createRemoteHandler(
@@ -144,7 +146,7 @@ export function createRemoteHandler(
       headers: options.forwardHeaders?.(request) ?? {},
     });
     const server = createServer(client, undefined, [], {
-      tools: REMOTE_TOOLS,
+      tools: options.tools ?? REMOTE_TOOLS,
       instructions: REMOTE_INSTRUCTIONS,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

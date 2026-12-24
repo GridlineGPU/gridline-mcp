@@ -14,6 +14,7 @@ export type ToolDef = Readonly<{
   description: string;
   spends: boolean;
   readOnly: boolean;
+  destructive?: boolean;
   inputSchema: z.ZodRawShape;
   run: (client: GridlineClient, args: Record<string, unknown>) => Promise<unknown>;
 }>;
@@ -118,20 +119,6 @@ const TOOL_LIST: ToolDef[] = [
     readOnly: true,
     inputSchema: {},
     run: (client) => client.get("/models"),
-  },
-  {
-    name: "get_credit_balance",
-    title: "Credit balance",
-    description: `Your credit balance and low-credit threshold (Gridline's usage summary), plus your most recent charges. ${FREE}`,
-    spends: false,
-    readOnly: true,
-    inputSchema: { limit: pageArgs.limit },
-    run: async (client, args) => {
-      const answer = (await client.get("/gridline/usage", {
-        limit: (args.limit as number | undefined) ?? 5,
-      })) as Record<string, unknown>;
-      return { balance: answer.gridline ?? null, recent: answer.data ?? [] };
-    },
   },
   {
     name: "upload_file",
@@ -398,7 +385,12 @@ const TOOL_LIST: ToolDef[] = [
         .min(1)
         .optional()
         .describe("Teacher answer limit (default 1,024 or the teacher's own limit)."),
-      temperature: z.number().min(0).max(2).optional().describe("Teacher temperature, 0 to 2."),
+      temperature: z
+        .number()
+        .min(0)
+        .max(2)
+        .optional()
+        .describe("Teacher and student batch temperature, 0 to 2; 0 when left out."),
       validation_split: z
         .number()
         .min(0)
@@ -524,7 +516,7 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "get_merged_file_url",
     title: "Merged weights download URL",
-    description: `A short-lived (15 minute) download URL for one file of a merged-weights export. Download it with any HTTP client; the bytes are not passed through this tool. ${FREE}`,
+    description: `Get a download URL for a path in files or serving_configs. A stored file's signed URL lasts 15 minutes and needs no credentials. For a generated config, requires_authorization is true: download from the Gridline API with your API key. ${FREE}`,
     spends: false,
     readOnly: true,
     inputSchema: {
@@ -532,16 +524,20 @@ const TOOL_LIST: ToolDef[] = [
       path: z.string().min(1).max(500).describe("File path from get_merged_weights."),
     },
     run: (client, args) =>
-      client.get(`/gridline/adapters/${seg(str(args.model))}/merged/files/${seg(str(args.path))}`),
+      client.getMergedFileUrl(
+        `/gridline/adapters/${seg(str(args.model))}/merged/files/${seg(str(args.path))}`,
+      ),
   },
 ];
 
 export const TOOLS: readonly ToolDef[] = Object.freeze(TOOL_LIST);
 
 const DRY_RUN_TOOLS: ReadonlySet<string> = new Set([
+  "compare_fine_tune",
   "create_fine_tune",
   "create_eval_run",
   "create_distillation",
+  "task_create",
 ]);
 
 export function needsConfirm(tool: ToolDef, args: Record<string, unknown>): boolean {

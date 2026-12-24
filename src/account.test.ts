@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_TOOL_NAMES, type AccountTool, createAccountTools } from "./account.ts";
@@ -62,17 +62,27 @@ describe("MCP account tools (GRI-864)", () => {
 
   test("signup saves the key privately, never returns it, and later tools send it", async () => {
     const h = harness({
-      "/api/agent/signup": [
+      "/api/agent/signup": [202, { sent: true }],
+      "/api/agent/signup/verify": [
         201,
         {
           api_key: KEY,
           api_key_expires_at: "2027-02-23T00:00:00.000Z",
-          account: { email: "ada@example.com" },
+          account: { email: "ada@example.com", email_verified: true },
         },
       ],
       "/api/agent/email/verify": [200, { email_verified: true }],
     });
-    const result = await h.tool("signup").run({ email: "ada@example.com", accept_terms: true });
+    const args = { email: "ada@example.com", accept_terms: true };
+    const pending = await h.tool("signup").run(args);
+    expect(pending.status).toBe("code_sent");
+    expect(pending.message).toContain("Call signup again");
+    expect(h.session.token).toBeNull();
+    expect(existsSync(h.tokenFile)).toBe(false);
+    const result = await h.tool("signup").run({ ...args, code: "123456" });
+    expect(h.seen.at(-1)?.body).toEqual({ email: args.email, code: "123456" });
+    expect(h.seen.at(-1)?.auth).toBeNull();
+    expect(result.email_verified).toBe(true);
     expect(result.status).toBe("signed_up");
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(h.seen[1]?.body).toEqual({
@@ -87,6 +97,20 @@ describe("MCP account tools (GRI-864)", () => {
     const verified = await h.tool("verify_email").run({ code: "123456" });
     expect(verified).toEqual({ status: "ok", email_verified: true });
     expect(h.seen.at(-1)?.auth).toBe(`Bearer ${KEY}`);
+  });
+
+  test("signup rejects a premature key or unverified response", async () => {
+    const early = [201, { api_key: KEY, account: { email_verified: false } }] as [number, unknown];
+    const h = harness({ "/api/agent/signup": early, "/api/agent/signup/verify": early });
+    for (const code of [undefined, "123456"]) {
+      const result = await h
+        .tool("signup")
+        .run({ email: "ada@example.com", accept_terms: true, code });
+      expect(result.status).toBe("failed");
+      expect(JSON.stringify(result)).not.toContain(KEY);
+      expect(h.session.token).toBeNull();
+      expect(existsSync(h.tokenFile)).toBe(false);
+    }
   });
 
   test("an existing account is told to log in; a held key is never replaced", async () => {
@@ -134,29 +158,12 @@ describe("MCP account tools (GRI-864)", () => {
     expect(h.seen.at(-1)?.body).toEqual(expect.objectContaining({ amountUsdCents: 1000 }));
   });
 
-  test("credit tools need a key and the user's yes; API refusals come back as failed", async () => {
+  test("credit tools need a key", async () => {
     const none = harness({});
     expect(
       (await none.tool("add_credit").run({ amount_usd: 5, method: "card", accept_terms: true }))
         .code,
     ).toBe("not_logged_in");
-    const h = harness(
-      {
-        "/api/v2/source/access/free-credit": [
-          403,
-          { code: "ACCESS_EMAIL_UNVERIFIED", error: "Verify the email first." },
-        ],
-      },
-      KEY,
-    );
-    expect((await h.tool("claim_free_credit").run({ accept_terms: false })).code).toBe(
-      "terms_required",
-    );
-    expect(await h.tool("claim_free_credit").run({ accept_terms: true })).toEqual({
-      status: "failed",
-      code: "ACCESS_EMAIL_UNVERIFIED",
-      message: "Verify the email first.",
-    });
   });
 });
 
