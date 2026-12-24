@@ -42,12 +42,15 @@ Add the server to `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` in 
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"],
-      "env": { "GRIDLINE_TOKEN": "<your Gridline API key>" }
+      "args": ["-y", "@gridlinegpu/mcp"]
     }
   }
 }
 ```
+
+Do not write your key in `.cursor/mcp.json`: a project's file is easy to commit by accident. Log in
+through your browser instead (see [Logging in](#logging-in)), or set `GRIDLINE_TOKEN` in your
+environment and add `"env": { "GRIDLINE_TOKEN": "${env:GRIDLINE_TOKEN}" }`.
 
 ### Claude Desktop
 
@@ -61,8 +64,7 @@ and restart Claude Desktop:
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"],
-      "env": { "GRIDLINE_TOKEN": "<your Gridline API key>" }
+      "args": ["-y", "@gridlinegpu/mcp"]
     }
   }
 }
@@ -79,14 +81,13 @@ The same block works in any client that reads an `mcpServers` config:
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"],
-      "env": { "GRIDLINE_TOKEN": "<your Gridline API key>" }
+      "args": ["-y", "@gridlinegpu/mcp"]
     }
   }
 }
 ```
 
-The `env` block is optional: leave it out and log in through your browser instead (below).
+The config needs no key: log in through your browser (below).
 
 Its name in the official MCP Registry is `io.github.GridlineGPU/mcp` (see `server.json` in this
 folder).
@@ -106,10 +107,11 @@ The server finds its API key in this order:
    `routing:write`, the same as a dashboard key) to the file above, mode 0600. The key is never
    printed or returned to the agent. You can list and revoke keys in the dashboard.
 
-No account yet? The `signup` tool creates one with no browser. With `accept_terms` false it
-returns the terms of use, job terms and privacy policy for the agent to show you; with your yes
-it creates the account and saves its key to the same file. `verify_email` takes the 6-digit code Gridline
-emails you (needed before anything else; subject "Your Gridline code", which the agent can find itself if it can read your inbox). A new account then opens once, before its first upload or job: `claim_free_credit` claims the starter credit while it lasts (one per email address and network), or `add_credit` returns a card checkout link you pay once (the first payment opens it too) (or a USDC Solana Pay request, when that is open). For an existing account, `email_login` emails you a code and turns it into a key, with no browser. `list_keys` lists your keys (with an emailed code) and `revoke_key` revokes the server's own key (`this_key: true`), or another key with the code. Closing the account stays in the dashboard.
+No account yet? Call `signup` with `accept_terms` false to show the terms and privacy policy.
+After consent, call it with `email` and `accept_terms` true to send a 6-digit code. Within one
+hour call `signup` again with the same email, `accept_terms` true and the emailed `code` as a
+string. Only this call creates the account and saves the key privately. Repeat the first send
+after a minute to replace a code. `verify_email` is for existing keys. A new account then opens once, before its first upload or job: `add_credit` returns a card checkout link you pay once (the first payment opens it too) (or a USDC Solana Pay request, when that is open). For an existing account, `email_login` emails you a code and turns it into a key, with no browser. `list_keys` lists your keys (with an emailed code) and `revoke_key` revokes the server's own key (`this_key: true`), or another key with the code. Closing the account stays in the dashboard.
 
 ## Environment
 
@@ -122,10 +124,11 @@ emails you (needed before anything else; subject "Your Gridline code", which the
 
 ## Spending credit: `confirm_spend`
 
-Four tools spend credit: `create_fine_tune`, `create_eval_run` and `create_distillation` (unless
-`dry_run` is true), and `create_batch`. Each refuses, and sends nothing, unless the call carries
-`confirm_spend: true`. An agent has to read the quote or the price first, so it cannot spend by
-accident; tell your agent to report the cost before it confirms. Every other tool is free. Fine-tunes
+Six tools spend credit: `create_fine_tune`, `compare_fine_tune`, `create_eval_run`,
+`create_distillation` and `task_create` (unless `dry_run` is true), and `create_batch`. Each refuses, and sends nothing, unless
+the call carries `confirm_spend: true`; `task_create` also needs `spend_cap_usd`. An agent has to
+read the quote or the price first, so it cannot spend by accident; tell your agent to report the cost
+before it confirms. Every other tool is free. Fine-tunes
 are charged per training token and batches per input and output token, each with its minimum: see
 <https://gridlinegpu.com/pricing>.
 
@@ -135,7 +138,6 @@ are charged per training token and batches per input and output token, each with
 | --- | --- | --- |
 | `login` | no | Log in through your browser when no key is set (see [Logging in](#logging-in)). |
 | `list_models` | no | Base models you can batch or fine-tune on, and your `ft:` models. |
-| `get_credit_balance` | no | Your credit balance and recent charges. |
 | `upload_file` | no | Upload a local JSONL file (purpose `fine-tune` or `batch`). |
 | `create_fine_tune` | yes | Start a LoRA, QLoRA or DPO fine-tuning job, or quote it with `dry_run`. |
 | `list_fine_tunes` | no | Your fine-tuning jobs. |
@@ -157,7 +159,18 @@ are charged per training token and batches per input and output token, each with
 | `cancel_distillation` | no | Cancel a distillation job and its current stage. |
 | `request_merged_weights` | no | Export an `ft:` model merged into its base. |
 | `get_merged_weights` | no | A merged-weights export's status and files. |
-| `get_merged_file_url` | no | A short-lived download URL for one merged file. |
+| `get_merged_file_url` | no | A signed download URL for stored weights, or a Gridline API URL for a serving config. Send your API key only when `requires_authorization` is true. |
+| `compare_fine_tune` | yes | Compare a fine-tuned model with its base, or quote it with `dry_run`. |
+| `get_fine_tune_comparison` | no | A comparison's status and report. |
+| `task_create` | yes | Create a task and its first version, or quote it with `dry_run`. |
+| `task_list` | no | Your tasks, newest first. |
+| `task_get` | no | A task with its live version and its latest version. |
+| `task_update` | no | Rename a task, or set its metadata or its serving (batch only today). |
+| `task_delete` | no | Delete a task and its versions. Refused while a version is running. |
+| `task_versions_list` | no | A task's versions, newest first. |
+| `task_version_get` | no | One version of a task: its status, and its scores once it succeeds. |
+| `task_improve` | no | Quote the next version of a task. It starts no job. |
+| `datasets_list` | no | Your datasets, with the id and version a task trains on. |
 
 ## A worked loop
 

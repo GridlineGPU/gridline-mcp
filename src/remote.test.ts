@@ -6,10 +6,12 @@ import {
   REMOTE_BODY_BYTES,
   REMOTE_MCP_URL,
   REMOTE_PROTOCOL_VERSIONS,
+  type RemoteOptions,
   serverCard,
   serverCardResponse,
 } from "./remote.ts";
 import { REMOTE_OMITTED_TOOLS, REMOTE_TOOLS, REMOTE_UPLOAD_BYTES } from "./remote-tools.ts";
+import { TASK_TOOLS } from "./task-tools.ts";
 import { TOOLS } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
@@ -18,7 +20,10 @@ const BASE = "https://api.gridlinegpu.com/openai/v1";
 
 type Seen = { url: string; headers: Record<string, string>; body: unknown };
 
-function handler(answer: (url: string) => Response | Promise<Response> = () => Response.json({})) {
+function handler(
+  answer: (url: string) => Response | Promise<Response> = () => Response.json({}),
+  tools?: RemoteOptions["tools"],
+) {
   const seen: Seen[] = [];
   const fetch: FetchLike = async (url, init = {}) => {
     seen.push({ url, headers: init.headers as Record<string, string>, body: init.body });
@@ -28,6 +33,7 @@ function handler(answer: (url: string) => Response | Promise<Response> = () => R
     baseUrl: BASE,
     fetch,
     forwardHeaders: (request) => ({ "fly-client-ip": request.headers.get("fly-client-ip") ?? "" }),
+    ...(tools === undefined ? {} : { tools }),
   });
   return { handle, seen };
 }
@@ -87,6 +93,18 @@ describe("remote MCP handshake", () => {
     expect(body.result?.serverInfo).toEqual({ name: "gridline", version: MCP_VERSION });
     expect(String(body.result?.instructions)).toContain("Authorization: Bearer");
     expect(seen).toEqual([]);
+  });
+
+  test("tools/list adds task_create only when handed the task tools", async () => {
+    const names = async (tools?: RemoteOptions["tools"]) => {
+      const { handle } = handler(undefined, tools);
+      const body = await result(await handle(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })));
+      return ((body.result?.tools ?? []) as Array<{ name: string }>).map((t) => t.name);
+    };
+    expect(await names()).not.toContain("task_create");
+    const withTasks = await names([...REMOTE_TOOLS, ...TASK_TOOLS]);
+    expect(withTasks).toContain("task_create");
+    expect(withTasks).toEqual([...REMOTE_TOOLS, ...TASK_TOOLS].map((t) => t.name));
   });
 
   test("tools/list without a key lists the remote tools, none that touch the caller's disk", async () => {

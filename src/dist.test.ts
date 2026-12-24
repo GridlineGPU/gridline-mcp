@@ -6,7 +6,7 @@ import { buildDist, type BuildResult } from "../scripts/build.ts";
 import { ACCOUNT_TOOL_NAMES } from "./account.ts";
 import { LOGIN_TOOL_NAME } from "./login.ts";
 import { REMOTE_MCP_URL, serverCard } from "./remote.ts";
-import { TOOLS } from "./tools.ts";
+import { LOCAL_TOOLS } from "./server.ts";
 import { MCP_VERSION } from "./version.ts";
 
 const node = Bun.which("node");
@@ -101,11 +101,11 @@ describe("published package shape", () => {
 
   test("the README's tool table is the server's, with the same spending flags", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    for (const t of TOOLS)
+    for (const t of LOCAL_TOOLS)
       expect(readme).toContain(`| \`${t.name}\` | ${t.spends ? "yes" : "no"} |`);
     const rows = readme.split("\n").filter((line) => /^\| `[a-z_]+` \| (yes|no) \|/.test(line));
     expect(readme).toContain(`| \`${LOGIN_TOOL_NAME}\` | no |`);
-    expect(rows).toHaveLength(TOOLS.length + 1);
+    expect(rows).toHaveLength(LOCAL_TOOLS.length + 1);
     expect(readme).toContain("confirm_spend: true");
     expect(readme).toContain("GRIDLINE_TOKEN");
     expect(readme).not.toMatch(/\$\s?\d/);
@@ -177,6 +177,14 @@ describe("published package shape", () => {
     expect(readme).toContain('"args": ["-y", "@gridlinegpu/mcp"]');
     expect(readme).toContain("io.github.GridlineGPU/mcp");
   });
+
+  test("no install config asks for a key inside a file", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    expect(readme).not.toContain("<your Gridline API key>");
+    expect(readme).toContain("Do not write your key in `.cursor/mcp.json`");
+    const reference = ["$", "{env:GRIDLINE_TOKEN}"].join("");
+    expect(readme).toContain(`"env": { "GRIDLINE_TOKEN": "${reference}" }`);
+  });
 });
 
 describe.skipIf(node === null)("dist/main.js under Node", () => {
@@ -211,7 +219,7 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     expect((init as { serverInfo?: { version?: string } }).serverInfo?.version).toBe(MCP_VERSION);
     const listed = answers.get(2)?.result as { tools?: Array<{ name: string }> } | undefined;
     expect((listed?.tools ?? []).map((t) => t.name).sort()).toEqual(
-      [...TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
+      [...LOCAL_TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
     );
     expect(stderr).not.toContain("glk_test_dist_0123456789");
   }, 60_000);
@@ -231,6 +239,24 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
   test("preserves not_logged_in over stdio without a key", async () => {
     const error = await toolError({ name: "list_models", arguments: {} }, { GRIDLINE_TOKEN: "" });
     expect(error).toMatchObject({ status: 401, code: "not_logged_in" });
+  });
+
+  test("a task tool answers a refusal with its fixed message over stdio", async () => {
+    const api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ error: { message: "raw", code: "not_found" } }, { status: 404 }),
+    });
+    try {
+      const error = await toolError(
+        { name: "task_get", arguments: { task_id: `task-${"a".repeat(32)}` } },
+        { GRIDLINE_BASE_URL: api.url.href },
+      );
+      expect(error).toMatchObject({ status: 404, code: "not_found" });
+      expect(error.message).toStartWith("Gridline refused the request (HTTP 404, not_found)");
+    } finally {
+      api.stop(true);
+    }
   });
 
   test("preserves API error fields over stdio", async () => {

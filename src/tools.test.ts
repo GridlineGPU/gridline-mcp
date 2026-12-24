@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
+import { COMPARE_TOOLS } from "./loop-tools.ts";
 import {
   callTool,
   needsConfirm,
@@ -52,7 +53,6 @@ describe("tool catalogue", () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual([
       "list_models",
-      "get_credit_balance",
       "upload_file",
       "create_fine_tune",
       "list_fine_tunes",
@@ -301,26 +301,67 @@ describe("request shaping", () => {
     );
   });
 
-  test("get_credit_balance returns Gridline's balance block and recent lines", async () => {
-    const { calls, client } = api(() => ({
-      object: "list",
-      data: [{ id: "batch_1" }],
-      gridline: { balance_usd: "4.50", low_credit: false },
-    }));
-    const result = await callTool(tool("get_credit_balance"), client, {});
-    expect(parse(result)).toEqual({
-      balance: { balance_usd: "4.50", low_credit: false },
-      recent: [{ id: "batch_1" }],
-    });
-    expect(new URL(calls[0]?.url ?? "").search).toBe("?limit=5");
-  });
-
   test("no result ever contains the key", async () => {
     const { client } = api((call) => ({ echoed_url: call.url }));
     for (const t of TOOLS.filter((x) => x.readOnly && x.name !== "get_merged_file_url")) {
       const args: Record<string, unknown> = { id: "a", eval_id: "e", run_id: "r", model: "m" };
       const result = await callTool(t, client, args);
       expect(result.content[0]?.text).not.toContain(TOKEN);
+    }
+  });
+
+  test("merged file URLs return after one authenticated request without reading file bytes", async () => {
+    const model = "ft:qwen:abc";
+    const signed = "https://objects.example/download?signature=a%2Fb";
+    async function download(path: string, response: Response) {
+      const requests: string[] = [];
+      const client = createClient({
+        token: TOKEN,
+        baseUrl: DEFAULT_BASE_URL,
+        fetch: async (url, init) => {
+          requests.push(url);
+          expect(init?.redirect).toBe("manual");
+          expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+          return response;
+        },
+      });
+      const result = await callTool(tool("get_merged_file_url"), client, { model, path });
+      const url = `${DEFAULT_BASE_URL}/gridline/adapters/ft%3Aqwen%3Aabc/merged/files/${path}`;
+      expect(requests).toEqual([url]);
+      expect(result.content[0]?.text).not.toContain(TOKEN);
+      return { url, result: parse(result) };
+    }
+    const shard = await download("model.safetensors", Response.redirect(signed, 302));
+    expect(shard.result).toEqual({ url: signed, requires_authorization: false });
+    let cancelled = false;
+    const body = new ReadableStream(
+      {
+        pull() {
+          throw new Error("read file contents");
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const config = await download(
+      "vllm.yaml",
+      new Response(body, { headers: { "content-type": "application/yaml" } }),
+    );
+    expect(cancelled).toBe(true);
+    expect(config.result).toEqual({ url: config.url, requires_authorization: true });
+    const missing = await download(
+      "model.safetensors",
+      Response.json({ error: { code: "file_not_found" } }, { status: 404 }),
+    );
+    expect(missing.result.error.code).toBe("file_not_found");
+    for (const response of [
+      new Response(null, { status: 302 }),
+      Response.redirect("http://objects.example/download", 302),
+      new Response(null, { headers: { "content-type": "application/octet-stream" } }),
+    ]) {
+      expect((await download("model.safetensors", response)).result.error.status).toBe(502);
     }
   });
 });
@@ -496,4 +537,24 @@ describe("distillation tools (GRI-705 follow-up)", () => {
     expect(schema.safeParse({ id: "../x" }).success).toBe(false);
     expect(schema.safeParse({ id: JOB }).success).toBe(true);
   });
+});
+
+test("compare_fine_tune forwards a held-out file for the quote and the run", async () => {
+  const { calls, client } = api();
+  const [compare] = COMPARE_TOOLS;
+  const args = z.object(compare?.inputSchema ?? {});
+  for (const given of [{ dry_run: true }, { confirm_spend: true }])
+    await compare?.run(client, args.parse({ id: "ftjob-1", file: "file-exam", ...given }));
+  expect(calls.map((call) => call.body)).toEqual([
+    { confirm: false, file: "file-exam" },
+    { confirm: true, file: "file-exam" },
+  ]);
+});
+
+test("compare_fine_tune cannot bill a dry run that also carries confirm", async () => {
+  const { calls, client } = api();
+  const [compare] = COMPARE_TOOLS;
+  if (!compare) throw new Error("no compare tool");
+  await callTool(compare, client, { id: "ftjob-1", dry_run: true, confirm: true, pilot: {} });
+  expect(calls.map((call) => call.body)).toEqual([{ confirm: false }]);
 });

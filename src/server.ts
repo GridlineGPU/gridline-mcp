@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { AccountTool } from "./account.ts";
 import type { GridlineClient } from "./client.ts";
 import { LOGIN_TOOL_NAME, type LoginController } from "./login.ts";
+import { COMPARE_TOOLS } from "./loop-tools.ts";
+import { TASK_TOOLS } from "./task-tools.ts";
 import { callTool, TOOLS, type ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
@@ -12,13 +14,18 @@ export { needsConfirm, SPEND_GUARD_MESSAGE, TOOLS } from "./tools.ts";
 
 export const SERVER_NAME = "gridline";
 export const SERVER_VERSION = MCP_VERSION;
+export const LOCAL_TOOLS: readonly ToolDef[] = Object.freeze(
+  [...TOOLS, ...TASK_TOOLS].concat(COMPARE_TOOLS),
+);
 
 const INSTRUCTIONS =
   "Gridline: managed fine-tuning, evals and batch inference on open models through an OpenAI-compatible API. " +
   "A typical loop: upload_file (training data) → create_fine_tune (dry_run first) → poll get_fine_tune → create_eval + create_eval_run (dry_run first) comparing the base and the ft: model → create_batch on the ft: model → download_results. " +
+  "To improve it: compare_fine_tune (dry_run first) reads a job against its base on its held-out rows; to start the next version, upload_file the reviewed rows and create_fine_tune with model set to your ft: model. " +
   "Distillation is one call: upload_file (prompts, purpose batch) → create_distillation (dry_run first; student_system bakes a shorter prompt into the student) → poll get_distillation. " +
-  "Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. " +
-  "If a tool answers not_logged_in: for a user with no Gridline account, call signup (show them the terms first; no browser needed), then add_credit for a payment link; for an existing account, call login: show the user its verification_url and user_code, wait for them to approve in the browser, then call login again until it answers logged_in.";
+  "A task trains a small model for one repetitive job: task_create on a prompts file (upload_file, purpose batch) or a dataset (POST /datasets over HTTP, see the tasks guide; datasets_list shows yours) → dry_run first, then spend_cap_usd and confirm_spend → poll task_version_get → create_batch on its fine_tuned_model; task_improve quotes the next version. " +
+  "Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation, task_create, compare_fine_tune) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. " +
+  "If a tool answers not_logged_in: for a user with no Gridline account, show them the terms and get consent, call signup, call signup again with their emailed code, then add_credit for a payment link; for an existing account, call login: show the user its verification_url and user_code, wait for them to approve in the browser, then call login again until it answers logged_in.";
 
 const LOGIN_DESCRIPTION =
   "Log in to Gridline through the user's browser when no API key is set (a tool answered not_logged_in). " +
@@ -38,7 +45,7 @@ export function createServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: options.instructions ?? INSTRUCTIONS },
   );
-  for (const tool of options.tools ?? TOOLS)
+  for (const tool of options.tools ?? LOCAL_TOOLS)
     server.registerTool(
       tool.name,
       {
@@ -48,7 +55,7 @@ export function createServer(
         annotations: {
           title: tool.title,
           readOnlyHint: tool.readOnly,
-          destructiveHint: false,
+          destructiveHint: tool.destructive === true || tool.spends,
           openWorldHint: true,
         },
       },
@@ -103,7 +110,7 @@ export function createServer(
         annotations: {
           title: tool.title,
           readOnlyHint: tool.readOnly,
-          destructiveHint: false,
+          destructiveHint: tool.name === "revoke_key",
           openWorldHint: true,
         },
       },

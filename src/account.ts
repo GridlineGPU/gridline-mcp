@@ -17,7 +17,6 @@ export const ACCOUNT_TOOL_NAMES = [
   "email_login",
   "verify_email",
   "add_credit",
-  "claim_free_credit",
   "list_keys",
   "revoke_key",
 ] as const;
@@ -148,10 +147,15 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       name: "signup",
       title: "Create a Gridline account",
       description:
-        "Create a Gridline account and API key for the user with no browser. Before calling it, show the user the terms of use, the job terms and the privacy policy (call with accept_terms false to get their links) and get their yes: accept_terms true accepts them on the user's behalf. The key is saved privately on this machine (the file gridline login uses) and never shown. Free. For an existing account use login instead.",
+        "Create a Gridline account and API key for the user with no browser. Before calling it, show the user the terms of use, the job terms and the privacy policy (call with accept_terms false to get their links) and get their yes: accept_terms true accepts them on the user's behalf. Call again with the same email, accept_terms true and the emailed code to create the account. Only then is the key saved privately on this machine and never shown. For an existing account use email_login.",
       inputSchema: {
         email: z.string().max(254).describe("The user's email address."),
         accept_terms: z.boolean().describe("True only after the user read the terms and said yes."),
+        code: z
+          .string()
+          .regex(/^[0-9]{6}$/)
+          .optional()
+          .describe("The emailed code to finish signup."),
         name: z.string().max(80).optional().describe("The user's name (optional)."),
       },
       readOnly: false,
@@ -170,20 +174,42 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             job_terms: current.job_terms.url,
             privacy: current.privacy,
           };
+        if (typeof args.code !== "string") {
+          const start = await call(
+            "POST",
+            "/api/agent/signup",
+            {
+              email: args.email,
+              accept_terms: true,
+              terms_of_use_sha256: current.terms_of_use.sha256,
+              ...(typeof args.name === "string" ? { name: args.name } : {}),
+            },
+            false,
+          );
+          if (start.status !== 202 || start.json.sent !== true) {
+            const error = errorOf(start.json, "signup_failed");
+            return failed(error.code, error.message);
+          }
+          return {
+            status: "code_sent",
+            message: `${codeHelp(await sender())} Call signup again with the same email, accept_terms true and code.`,
+          };
+        }
         const answer = await call(
           "POST",
-          "/api/agent/signup",
-          {
-            email: args.email,
-            accept_terms: true,
-            terms_of_use_sha256: current.terms_of_use.sha256,
-            ...(typeof args.name === "string" ? { name: args.name } : {}),
-          },
+          "/api/agent/signup/verify",
+          { email: args.email, code: args.code },
           false,
         );
+        const account = answer.json.account as Json | undefined;
         const key = answer.json.api_key;
         const expires = answer.json.api_key_expires_at;
-        if (answer.status !== 201 || typeof key !== "string" || !KEY.test(key)) {
+        if (
+          answer.status !== 201 ||
+          account?.email_verified !== true ||
+          typeof key !== "string" ||
+          !KEY.test(key)
+        ) {
           const error = errorOf(answer.json, "signup_failed");
           return failed(error.code, error.message);
         }
@@ -192,12 +218,11 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         options.session.source = "login";
         return {
           status: "signed_up",
-          email: (answer.json.account as Json | undefined)?.email ?? args.email,
-          email_verified: false,
+          email: account.email ?? args.email,
+          email_verified: true,
           token_file: options.tokenFile,
           next: [
-            `Verify the email first: uploads, quotes, jobs and the free credit all need it. ${codeHelp(await sender())} Then call verify_email with it.`,
-            "Then open the account once: claim the free credit (claim_free_credit), or add credit by card (add_credit, give the user the link). Until then uploads and jobs are refused.",
+            "Then open the account once: add credit by card (add_credit, give the user the link). Until then uploads and jobs are refused.",
           ],
         };
       }),
@@ -246,7 +271,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       name: "verify_email",
       title: "Verify the account email",
       description:
-        'Verify the user\'s email with the 6-digit code Gridline emailed them (subject "Your Gridline code": read it from their inbox if you can, otherwise ask the user). Needed before anything else: uploads, quotes, jobs and the free credit. Pass resend true to email a new code. Free.',
+        'Verify the user\'s email with the 6-digit code Gridline emailed them (subject "Your Gridline code": read it from their inbox if you can, otherwise ask the user). For existing keys only. Finish a new signup with signup and code. Pass resend true to email a new code. Free.',
       inputSchema: {
         code: z.string().max(12).optional().describe("The 6-digit code from the email."),
         resend: z.boolean().optional().describe("Email a new code instead."),
@@ -317,35 +342,9 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
           status: "awaiting_payment",
           url,
           message: card
-            ? "Give the user this link; credit lands when they pay. Check it with get_credit_balance."
+            ? "Give the user this link; credit lands when they pay."
             : "Pay this Solana Pay URL from a wallet; credit lands once the transfer confirms.",
         };
-      }),
-    },
-    {
-      name: "claim_free_credit",
-      title: "Claim the free credit",
-      description:
-        "Claim the free starter credit for a new account, while it lasts. Needs a verified email (verify_email) and the user's yes to the job terms. One claim per email address (+tag variants count as one) and per network. It opens the account. Free.",
-      inputSchema: {
-        accept_terms: z.boolean().describe("True only after the user accepted the job terms."),
-      },
-      readOnly: false,
-      run: guarded(async (args) => {
-        const missing = needKey();
-        if (missing !== null) return missing;
-        if (args.accept_terms !== true)
-          return failed("terms_required", "Get the user's yes to the job terms first.");
-        const current = await terms();
-        if (current === null) return failed("credit_unavailable", "Free credit is unavailable.");
-        const answer = await call("POST", "/api/v2/source/access/free-credit", {
-          termsSha256: current.job_terms.sha256,
-        });
-        if (answer.status >= 400) {
-          const error = errorOf(answer.json, "free_credit_failed");
-          return failed(error.code, error.message);
-        }
-        return { status: "granted", ...answer.json };
       }),
     },
     {
