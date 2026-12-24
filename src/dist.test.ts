@@ -185,7 +185,7 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     result = await buildDist(out);
   }, 60_000);
 
-  test("builds one executable ES module with a Node shebang, and the notices", async () => {
+  test("builds one executable ES module with a Node shebang, and the notices", () => {
     const code = readFileSync(result.mainPath, "utf8");
     expect(code.startsWith("#!/usr/bin/env node\n")).toBe(true);
     expect(code).not.toContain("#!/usr/bin/env bun");
@@ -200,8 +200,9 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
   }, 60_000);
 
   test("answers MCP initialize and tools/list over stdio", async () => {
+    const main = join(out, "main.js");
     const { answers, stderr } = await converse(
-      result.mainPath,
+      main,
       [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }],
       [1, 2],
     );
@@ -255,8 +256,48 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     }
   });
 
+  test("quotes a distillation with a nonempty student_system over stdio", async () => {
+    const args = {
+      teacher: "t",
+      student: "s",
+      prompts_file: `file-${"a".repeat(32)}`,
+      student_system: "Be concise",
+      dry_run: true,
+    };
+    const requests: unknown[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        requests.push(await request.json());
+        return Response.json({ object: "distillation.quote" });
+      },
+    });
+    try {
+      const { answers } = await converse(
+        join(out, "main.js"),
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name: "create_distillation", arguments: args },
+          },
+        ],
+        [1],
+        { GRIDLINE_BASE_URL: server.url.origin },
+      );
+      expect(answers.get(1)?.result).toMatchObject({
+        content: [{ type: "text", text: expect.stringContaining("distillation.quote") }],
+      });
+      expect(requests).toEqual([args]);
+    } finally {
+      server.stop(true);
+    }
+  }, 60_000);
+
   test("a bad GRIDLINE_BASE_URL exits 2 under Node with a plain message", async () => {
-    const child = Bun.spawn([node ?? "node", result.mainPath], {
+    const child = Bun.spawn([node ?? "node", join(out, "main.js")], {
       env: { PATH: process.env.PATH ?? "", GRIDLINE_BASE_URL: "http://example.test/v1" },
       stdin: "ignore",
       stdout: "pipe",
