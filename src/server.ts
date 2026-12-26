@@ -1,11 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AccountTool } from "./account.ts";
+import { strictInput } from "./arguments.ts";
 import type { GridlineClient } from "./client.ts";
 import { LOGIN_TOOL_NAME, type LoginController } from "./login.ts";
 import { COMPARE_TOOLS } from "./loop-tools.ts";
 import { TASK_TOOLS } from "./task-tools.ts";
-import { callTool, TOOLS, type ToolDef } from "./tools.ts";
+import { callTool, LIST_TOOLS, TOOLS, type ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
 export { configFromEnv, createClient, DEFAULT_BASE_URL, TOKEN_ENV } from "./client.ts";
@@ -15,7 +16,7 @@ export { needsConfirm, SPEND_GUARD_MESSAGE, TOOLS } from "./tools.ts";
 export const SERVER_NAME = "gridline";
 export const SERVER_VERSION = MCP_VERSION;
 export const LOCAL_TOOLS: readonly ToolDef[] = Object.freeze(
-  [...TOOLS, ...TASK_TOOLS].concat(COMPARE_TOOLS),
+  [...TOOLS, ...TASK_TOOLS].concat(COMPARE_TOOLS, LIST_TOOLS),
 );
 
 const INSTRUCTIONS =
@@ -25,10 +26,11 @@ const INSTRUCTIONS =
   "Distillation is one call: upload_file (prompts, purpose batch) → create_distillation (dry_run first; student_system bakes a shorter prompt into the student) → poll get_distillation. " +
   "A task trains a small model for one repetitive job: task_create on a prompts file (upload_file, purpose batch) or a dataset (POST /datasets over HTTP, see the tasks guide; datasets_list shows yours) → dry_run first, then spend_cap_usd and confirm_spend → poll task_version_get → create_batch on its fine_tuned_model; task_improve quotes the next version. " +
   "Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation, task_create, compare_fine_tune) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. " +
+  "If one of these calls times out or its answer is lost, the job may have started: check list_batches, list_fine_tunes, list_eval_runs, list_distillations, task_list or get_fine_tune_comparison before you send it again. " +
   "If a tool answers not_logged_in: for a user with no Gridline account, show them the terms and get consent, call signup, call signup again with their emailed code, then add_credit for a payment link; for an existing account, call login: show the user its verification_url and user_code, wait for them to approve in the browser, then call login again until it answers logged_in.";
 
 const LOGIN_DESCRIPTION =
-  "Log in to Gridline through the user's browser when no API key is set (a tool answered not_logged_in). " +
+  "Log in to Gridline through the user's browser when no API key is set (a tool answered not_logged_in) or the saved key stopped working (a tool answered 401). " +
   "The first call starts the login and returns verification_url and user_code: show both to the user and ask them to open the URL, sign in or sign up, check the code matches and click Approve. " +
   "Call login again to wait for the approval (up to wait_seconds); it answers logged_in once the key is saved. " +
   "The key is stored privately on this machine (the same file `gridline login` uses) and is never shown. Free: no charge.";
@@ -51,7 +53,7 @@ export function createServer(
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: strictInput(tool.inputSchema),
         annotations: {
           title: tool.title,
           readOnlyHint: tool.readOnly,
@@ -70,7 +72,7 @@ export function createServer(
       {
         title: "Log in",
         description: LOGIN_DESCRIPTION,
-        inputSchema: {
+        inputSchema: strictInput({
           force: z
             .boolean()
             .optional()
@@ -84,7 +86,7 @@ export function createServer(
             .describe(
               "How long a call after the first waits for the approval, 0 to 120 (default 30).",
             ),
-        },
+        }),
         annotations: {
           title: "Log in",
           readOnlyHint: false,
@@ -106,7 +108,7 @@ export function createServer(
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: strictInput(tool.inputSchema),
         annotations: {
           title: tool.title,
           readOnlyHint: tool.readOnly,

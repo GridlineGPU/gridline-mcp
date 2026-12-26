@@ -1,12 +1,12 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient, type FetchLike } from "./client.ts";
+import { KEY_HEADER } from "./paid-start.ts";
 import { REMOTE_TOOLS } from "./remote-tools.ts";
 import { createServer } from "./server.ts";
 import type { ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
 export const REMOTE_MCP_URL = "https://api.gridlinegpu.com/mcp";
-export const REMOTE_SERVER_CARD_URL = `${REMOTE_MCP_URL}/server-card`;
 export const REMOTE_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
   "2025-11-25",
   "2025-06-18",
@@ -14,16 +14,19 @@ export const REMOTE_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
 ]);
 export const REMOTE_BODY_BYTES = 6 * 1_048_576;
 export const REMOTE_DEADLINE_MS = 60_000;
+export const REMOTE_START_DEADLINE_MS = 55_000;
 export const REGISTRY_NAME = "io.github.GridlineGPU/mcp";
 const KEYS_URL = "https://gridlinegpu.com/dashboard/tokens";
 
 export const REMOTE_NOT_LOGGED_IN_MESSAGE = `No Gridline API key on this request. Send it as the header Authorization: Bearer <key> (create one at ${KEYS_URL}), then retry.`;
+const REMOTE_INVALID_KEY_MESSAGE = `This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at ${KEYS_URL}.`;
 
-const REMOTE_INSTRUCTIONS =
+const remoteInstructions = (tasks: boolean) =>
   "Gridline: managed fine-tuning, evals and batch inference on open models through an OpenAI-compatible API. " +
   "A typical loop: upload_file (training data as text) → create_fine_tune (dry_run first) → poll get_fine_tune → create_eval + create_eval_run (dry_run first) comparing the base and the ft: model → create_batch on the ft: model → get_batch for its output_file_id. " +
   "Distillation is one call: upload_file (prompts, purpose batch) → create_distillation (dry_run first; student_system bakes a shorter prompt into the student) → poll get_distillation. " +
-  "Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. " +
+  `Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation${tasks ? ", task_create" : ""}) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. ` +
+  `If one of these calls times out or its answer is lost, the job may have started: check list_batches, list_fine_tunes, list_eval_runs${tasks ? ", list_distillations or task_list" : " or list_distillations"} before you send it again. ` +
   `Every tool call needs the user's Gridline API key in the Authorization: Bearer header of the MCP connection; a tool that answers not_logged_in means it is missing (keys: ${KEYS_URL}). Signing up and logging in from the agent are in the local server, npx -y @gridlinegpu/mcp.`;
 
 const MCP_CORS: Readonly<Record<string, string>> = Object.freeze({
@@ -117,13 +120,35 @@ export type RemoteOptions = Readonly<{
   fetch: FetchLike;
   forwardHeaders?: (request: Request) => Record<string, string>;
   deadlineMs?: number;
+  startDeadlineMs?: number;
   tools?: readonly ToolDef[];
 }>;
+
+function limitStarts(fetch: FetchLike, ms: number): FetchLike {
+  return async (url, init) => {
+    if (!new Headers(init?.headers).has(KEY_HEADER)) return fetch(url, init);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`The request took longer than ${ms / 1000} s.`)),
+        ms,
+      );
+    });
+    try {
+      return await Promise.race([fetch(url, init), late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
 
 export function createRemoteHandler(
   options: RemoteOptions,
 ): (request: Request) => Promise<Response> {
   const deadlineMs = options.deadlineMs ?? REMOTE_DEADLINE_MS;
+  const tools = options.tools ?? REMOTE_TOOLS;
+  const instructions = remoteInstructions(tools.some(({ name }) => name === "task_create"));
+  const fetch = limitStarts(options.fetch, options.startDeadlineMs ?? REMOTE_START_DEADLINE_MS);
   return async (request) => {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: MCP_CORS });
     if (request.method !== "POST")
@@ -140,15 +165,13 @@ export function createRemoteHandler(
     const client = createClient({
       token,
       baseUrl: options.baseUrl,
-      fetch: options.fetch,
+      fetch,
       userAgent: `gridline-mcp-remote/${MCP_VERSION}`,
       notLoggedInMessage: REMOTE_NOT_LOGGED_IN_MESSAGE,
+      invalidKeyMessage: REMOTE_INVALID_KEY_MESSAGE,
       headers: options.forwardHeaders?.(request) ?? {},
     });
-    const server = createServer(client, undefined, [], {
-      tools: options.tools ?? REMOTE_TOOLS,
-      instructions: REMOTE_INSTRUCTIONS,
-    });
+    const server = createServer(client, undefined, [], { tools, instructions });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

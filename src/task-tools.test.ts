@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { z } from "zod";
+import { createAccountTools } from "./account.ts";
 import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
+import { createLogin } from "./login.ts";
+import { createRemoteHandler, REMOTE_MCP_URL } from "./remote.ts";
 import { REMOTE_TOOLS } from "./remote-tools.ts";
 import { createServer, LOCAL_TOOLS } from "./server.ts";
 import {
@@ -17,6 +20,7 @@ import {
   TASK_LIST_TOOL,
   TASK_NAME_CHARS,
   TASK_NOT_LOGGED_IN,
+  TASK_OPTION_KEYS,
   TASK_REFUSAL_MESSAGES,
   TASK_TOOLS,
   TASK_UPDATE_TOOL,
@@ -132,6 +136,346 @@ const DATASET_HELD_OUT = {
   },
 };
 const IMPROVE_QUOTE = { ...FX.improve_dry_run, held_out: DATASET_HELD_OUT, version: QUOTE };
+
+const SENTENCES = JSON.parse(read("./fixtures/task-sentences.json")) as Record<
+  "both" | "hosted" | "packaged",
+  Record<string, string[]>
+>;
+
+type Served = {
+  tools: { name: string; title?: string; description?: string; inputSchema: unknown }[];
+  call: (name: string, args: Record<string, unknown>) => Promise<string>;
+};
+const SERVERS: [
+  "hosted" | "packaged",
+  (fetch: FetchLike, token: string | null) => Promise<Served>,
+][] = [
+  [
+    "hosted",
+    async (fetch, token) => {
+      const handle = createRemoteHandler({
+        baseUrl: DEFAULT_BASE_URL,
+        fetch,
+        tools: [...REMOTE_TOOLS, ...TASK_TOOLS],
+      });
+      const rpc = async (method: string, params: Record<string, unknown>) => {
+        const response = await handle(
+          new Request(REMOTE_MCP_URL, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          }),
+        );
+        return ((await response.json()) as { result: Record<string, unknown> }).result;
+      };
+      return {
+        tools: (await rpc("tools/list", {})).tools as Served["tools"],
+        call: async (name, args) =>
+          ((await rpc("tools/call", { name, arguments: args })).content as { text: string }[])[0]
+            ?.text ?? "",
+      };
+    },
+  ],
+  [
+    "packaged",
+    async (fetch, token) => {
+      const account = {
+        authUrl: "https://gridlinegpu.com",
+        tokenFile: "/nonexistent/token",
+        session: { token, source: null },
+        fetch,
+      };
+      const server = createServer(
+        createClient({ token, baseUrl: DEFAULT_BASE_URL, fetch }),
+        createLogin({ ...account, apiUrl: DEFAULT_BASE_URL }),
+        createAccountTools(account),
+      );
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "test", version: "0.0.0" });
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+      return {
+        tools: (await client.listTools()).tools,
+        call: async (name, args) =>
+          ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]
+            ?.text ?? "",
+      };
+    },
+  ],
+];
+
+describe.each(SERVERS)("unknown inputs on the %s server", (_, open) => {
+  test("names a misplaced field without repeating its value or a credential used as a key", async () => {
+    let requests = 0;
+    const server = await open(async () => {
+      requests++;
+      return Response.json(FX.task);
+    }, "glk_test_tasks");
+    for (const extra of [
+      { max_usd: FX.secret },
+      { options: { max_usd: FX.secret } },
+      { spec: { ...FX.spec, max_usd: FX.secret } },
+      { spec: { ...FX.spec, output: { ...FX.spec.output, max_usd: FX.secret } } },
+      { data: { dataset: { id: "tickets", max_usd: FX.secret } } },
+    ]) {
+      const message = await server.call("task_create", createArgs(extra));
+      expect(message).toContain("max_usd");
+      expect(message.includes(FX.secret)).toBe(false);
+    }
+    for (const key of [
+      FX.secret,
+      "glk_test_do_not_print",
+      "access_token",
+      "hunter2",
+      "customer_secret_value",
+    ]) {
+      const message = await server.call("task_improve", { task_id: TASK, [key]: 1 });
+      expect(message.includes(key)).toBe(false);
+      expect(message).toContain(REDACTED);
+      const nested = await server.call("task_create", createArgs({ options: { [key]: 1 } }));
+      expect(nested.includes(key)).toBe(false);
+      expect(nested).toContain(REDACTED);
+    }
+    expect(requests).toBe(0);
+  });
+});
+
+describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open) => {
+  const refused = (status: number, code: string | null, message: string) =>
+    open(
+      async () => Response.json({ error: { message, type: "x", param: null, code } }, { status }),
+      "glk_test_tasks",
+    );
+  const answering = (body: unknown) => open(async () => Response.json(body), "glk_test_tasks");
+
+  test("an account without access is told to check the account, not its key", async () => {
+    const said = "This account is not open yet. Add credit first, SECRET.";
+    const { call } = await refused(403, "permission_denied", said);
+    for (const [name, args] of [
+      ["task_create", createArgs()],
+      ["task_list", {}],
+    ] as const) {
+      const text = await call(name, args);
+      expect(text).toContain(
+        "This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
+      );
+      expect(text).not.toContain("This key");
+      expect(text).not.toContain("SECRET");
+    }
+  });
+
+  test("a key without the scope, or a 403 with no code of ours, still blames the key", async () => {
+    for (const code of ["insufficient_permissions", "something_else", null]) {
+      const { call } = await refused(403, code, "SECRET");
+      const text = await call("task_list", {});
+      expect(text).toContain("This key may not do that.");
+      expect(text).not.toContain("SECRET");
+    }
+  });
+
+  test("a spend cap that is too low is sent to the quote that shows the amount", async () => {
+    const said = "Too few prompts fit spend_cap_usd $1.00: spend_cap_usd of at least $1.30.";
+    const { call } = await refused(400, "spend_cap_exceeded", said);
+    for (const [name, args] of [
+      ["task_create", createArgs()],
+      ["task_improve", { task_id: TASK, spend_cap_usd: 1 }],
+    ] as const) {
+      const text = await call(name, args);
+      expect(text).toContain(
+        "This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.",
+      );
+      expect(text).not.toContain("1.30");
+    }
+  });
+
+  test("a task waiting for review is sent to its review page", async () => {
+    const { call } = await answering(FX.versions.awaiting_review);
+    const { action } = JSON.parse(await call("task_version_get", { task_id: TASK, number: 1 }));
+    expect(action).toBe(
+      `Task ${TASK} version 1 waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/${FX.ids.job}/review.`,
+    );
+  });
+
+  test("a rejected key gets the step for this server", async () => {
+    for (const code of ["invalid_api_key", null]) {
+      const { call } = await refused(401, code, "SECRET");
+      const { message } = JSON.parse(await call("task_list", {})).error;
+      expect(message).toBe(
+        `Gridline refused the request (HTTP 401, invalid_api_key): ${
+          kind === "hosted"
+            ? "This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://gridlinegpu.com/dashboard/tokens."
+            : TASK_REFUSAL_MESSAGES.invalid_api_key
+        }`,
+      );
+    }
+  });
+
+  test("a 3xx that is not followed says retry later, whatever its code says", async () => {
+    for (const code of ["spend_cap_exceeded", "not_logged_in", "something_else", null]) {
+      const { call } = await open(
+        async () =>
+          Response.json(
+            { error: { message: "SECRET", type: "x", param: "spend_cap_usd", code } },
+            { status: 307 },
+          ),
+        "glk_test_tasks",
+      );
+      for (const [name, args] of [
+        ["task_create", createArgs()],
+        ["task_list", {}],
+      ] as const)
+        expect(JSON.parse(await call(name, args)).error).toEqual({
+          message: `Gridline refused the request (HTTP 307, server_error): The server could not complete the request; retry later.${name === "task_create" ? " This request started no billed version." : ""}`,
+          status: 307,
+          code: "server_error",
+          param: null,
+          type: null,
+        });
+    }
+  });
+
+  test("the sentences are exactly the listed ones, and each tool they name is registered", async () => {
+    const { tools } = await answering({});
+    const said = new Set<string>();
+    const add = (text: string) => {
+      const [refused = "", started] = text.split(/ (?=This request started no billed version\.$)/);
+      if (started !== undefined) said.add(started);
+      said.add(
+        refused
+          .replaceAll(TASK, "<task>")
+          .replaceAll(FX.ids.job, "<job>")
+          .replace(/HTTP \d{3}/, "HTTP <status>")
+          .replace(/(?<=Idempotency-Key )[0-9a-f-]{36}/, "<key>"),
+      );
+    };
+    const ask = async (served: Promise<Served>, name: string, args: Record<string, unknown>) => {
+      const text = await (await served).call(name, args);
+      if (!text.startsWith("{")) return add(text);
+      const body = JSON.parse(text);
+      const shown = body.latest_version ?? body;
+      const sentence = body.error?.message ?? shown.action ?? shown.diagnostic;
+      if (sentence !== undefined) add(sentence);
+    };
+    const describe = (schema: unknown): void => {
+      if (typeof schema !== "object" || schema === null) return;
+      for (const [key, value] of Object.entries(schema))
+        if (key === "description" && typeof value === "string") add(value);
+        else describe(value);
+    };
+    for (const tool of tools.filter(({ name }) => TASK_TOOLS.some((t) => t.name === name))) {
+      add(tool.title ?? "");
+      describe(tool);
+    }
+
+    const get = { task_id: TASK, number: 1 };
+    const dry = createArgs({ dry_run: true });
+    const dataset = { dataset: { id: "tickets", version: "v1" } };
+    for (const code of Object.keys(TASK_REFUSAL_MESSAGES))
+      await ask(refused(400, code, "SECRET"), "task_create", createArgs());
+    await ask(refused(403, null, "SECRET"), "task_list", {});
+    await ask(refused(307, null, "SECRET"), "task_list", {});
+    for (const message of [
+      "teacher is a model id.",
+      "teacher is required: send a model id. GET /v1/models lists the models for this account.",
+      "No teacher was named and 3 rows of this dataset have no label. Name a teacher to answer them, or send a fully labelled dataset.",
+    ])
+      await ask(
+        open(
+          async () =>
+            Response.json(
+              { error: { message, type: "x", param: "teacher", code: "invalid_request" } },
+              { status: 400 },
+            ),
+          "glk_test_tasks",
+        ),
+        "task_create",
+        createArgs(),
+      );
+    await ask(
+      open(async () => Response.json({}), null),
+      "task_list",
+      {},
+    );
+    await ask(
+      open(async () => new Response("<html>"), "glk_test_tasks"),
+      "task_list",
+      {},
+    );
+    await ask(
+      open(() => Promise.reject(new Error("no route")), "glk_test_tasks"),
+      "task_list",
+      {},
+    );
+    for (const version of Object.values(FX.versions))
+      await ask(answering(version), "task_version_get", get);
+    await ask(answering({}), "task_create", createArgs({ confirm_spend: false }));
+    await ask(answering({}), "task_create", createArgs({ spend_cap_usd: undefined }));
+    await ask(answering({}), "task_create", createArgs());
+    await ask(answering({}), "task_list", {});
+    await ask(answering({}), "task_get", { task_id: TASK });
+    await ask(answering({}), "task_version_get", get);
+    await ask(answering({}), "task_delete", { task_id: TASK });
+    await ask(answering({ ...FX.task, latest_version: null }), "task_create", createArgs());
+    await ask(answering({ ...FX.deleted, deleted: false }), "task_delete", { task_id: TASK });
+    await ask(answering({}), "task_update", { task_id: TASK });
+    for (const [name, args, quote] of [
+      ["task_create", dry, CREATE_QUOTE],
+      ["task_improve", { task_id: TASK, data: dataset }, IMPROVE_QUOTE],
+    ] as const)
+      for (const answer of [
+        {},
+        FX.task,
+        { object: "task" },
+        { ...quote, version: { ...QUOTE, max_total_usd: "" } },
+        { ...quote, version: { ...QUOTE, within_cap: false } },
+        { ...quote, name: "other", task: "other" },
+        { ...quote, input: { kind: "prompts_file", file: "other" } },
+        { ...quote, input: { dataset: { id: "other", version: "v1" } } },
+        { ...quote, input: { dataset: { id: "tickets", version: "v7" } } },
+        { ...quote, number: null },
+        { ...quote, held_out: null },
+      ])
+        await ask(answering(answer), name, args);
+    for (const input of [
+      { kind: "prompts_file", file: FX.ids.file },
+      { kind: "dataset" },
+      { kind: "dataset", id: "other", version: "v1" },
+      { kind: "dataset", id: "tickets", version: "v7" },
+    ])
+      await ask(answering({ ...CREATE_QUOTE, input }), "task_create", { ...dry, data: dataset });
+    const options = [{ other: 1 }, ...TASK_OPTION_KEYS.map((key) => ({ [key]: {} }))].map(
+      (value) => ({ options: value }),
+    );
+    for (const [name, args, bad] of [
+      [
+        "task_create",
+        createArgs(),
+        [
+          { name: "" },
+          { teacher: "a b" },
+          { student: "a b" },
+          { spec: {} },
+          { data: {} },
+          { metadata: { api_key: "x" } },
+          ...options,
+        ],
+      ],
+      ["task_update", { task_id: TASK }, [{ name: "" }, { metadata: { api_key: "x" } }]],
+      ["task_improve", { task_id: TASK }, [{ data: FX.data }, ...options]],
+    ] as const)
+      for (const change of bad) await ask(answering({}), name, { ...args, ...change });
+
+    const listed = { ...SENTENCES.both, ...SENTENCES[kind] };
+    expect([...said].sort()).toEqual(Object.keys(listed).sort());
+    const names = tools.map((tool) => tool.name);
+    for (const [sentence, named] of Object.entries(listed))
+      for (const tool of named)
+        expect([sentence.includes(tool), names.includes(tool), tool]).toEqual([true, true, tool]);
+  });
+});
 
 describe("task tools", () => {
   test("create sends the documented body and returns the task", async () => {
@@ -333,7 +677,11 @@ describe("task tools", () => {
         code: want.body.error.code,
         param: want.body.error.param,
       });
-      expect(parse(result).error.message).toContain(TASK_REFUSAL_MESSAGES[want.body.error.code]);
+      expect(parse(result).error.message).toContain(
+        name === "budget"
+          ? "This job can cost more than spend_cap_usd."
+          : TASK_REFUSAL_MESSAGES[want.body.error.code],
+      );
       expect(parse(result).error.message).not.toContain(want.body.error.message);
     }
   });
@@ -457,7 +805,9 @@ describe("task tools", () => {
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(JSON.stringify(calls)).not.toContain(secret);
     for (const tool of TASK_TOOLS)
-      expect(JSON.stringify(Object.keys(tool.inputSchema))).not.toMatch(/frontier|key/i);
+      expect(Object.keys(tool.inputSchema).filter((name) => /frontier|key/i.test(name))).toEqual(
+        tool.name === "task_create" ? ["idempotency_key"] : [],
+      );
   });
 
   test("ordinary metadata labels stay usable and credential-named ones are refused", () => {
@@ -904,29 +1254,6 @@ describe("a quote is bound to its request", () => {
     );
   });
 
-  test("every tool a quote error names is served next to the task tools", () => {
-    const source = read("./task-tools.ts");
-    const named = [
-      "cancel_distillation",
-      "get_distillation",
-      "list_distillations",
-      "task_create",
-      "task_get",
-      "task_improve",
-      "task_list",
-      "task_version_get",
-    ];
-    for (const served of [
-      [...REMOTE_TOOLS, ...TASK_TOOLS].map((t) => t.name),
-      [...TOOLS, ...TASK_TOOLS].map((t) => t.name),
-    ])
-      for (const name of named)
-        expect([name, new RegExp(`\\b${name}\\b`).test(source), served.includes(name)]).toEqual([
-          name,
-          true,
-          true,
-        ]);
-  });
 });
 
 describe("task fields", () => {
@@ -1020,7 +1347,7 @@ describe("no teacher for a fully labelled dataset", () => {
           status: 400,
           code: "invalid_request",
           param,
-          message: shown,
+          message: dry_run ? shown : `${shown} This request started no billed version.`,
         });
         expect(JSON.stringify(result)).not.toContain(secret);
         expect([calls.length, Object.hasOwn((calls[0]?.body ?? {}) as object, "teacher")]).toEqual([

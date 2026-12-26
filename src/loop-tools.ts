@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { seg } from "./client.ts";
+import { idempotencyKey, paidStart } from "./paid-start.ts";
 import type { ToolDef } from "./tools.ts";
 
 const jobId = z.string().min(1).max(200).describe("Fine-tuning job id (ftjob-...).");
@@ -27,15 +28,21 @@ const COMPARE_TOOLS_LIST: ToolDef[] = [
       judge_model: z.string().optional().describe("Model that grades the answers."),
       grader: z.enum(["auto", "exact", "judge"]).optional(),
       confirm_spend: z.boolean().optional().describe("Must be true to run: you accept the charge."),
+      idempotency_key: idempotencyKey,
     },
     run: (client, args) =>
-      client.post(compare(args.id), {
-        file: args.file,
-        max_rows: args.max_rows,
-        max_tokens: args.max_tokens,
-        judge_model: args.judge_model,
-        grader: args.grader,
-        confirm: args.dry_run !== true,
+      paidStart(client, args, {
+        path: compare(args.id),
+        body: {
+          file: args.file,
+          max_rows: args.max_rows,
+          max_tokens: args.max_tokens,
+          judge_model: args.judge_model,
+          grader: args.grader,
+          confirm: args.dry_run !== true,
+        },
+        what: "comparison",
+        check: "get_fine_tune_comparison for this job",
       }),
   },
   {

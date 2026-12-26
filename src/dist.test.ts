@@ -282,6 +282,26 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
     }
   });
 
+  test("a refused paid start keeps its status and says nothing billed started", async () => {
+    const api = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ error: { message: "Not enough credit." } }, { status: 402 }),
+    });
+    try {
+      const error = await toolError(
+        { name: "create_batch", arguments: { input_file_id: "file_1", confirm_spend: true } },
+        { GRIDLINE_BASE_URL: api.url.href },
+      );
+      expect(error).toMatchObject({
+        status: 402,
+        message: "Not enough credit. This request started no billed batch.",
+      });
+    } finally {
+      api.stop(true);
+    }
+  });
+
   test("quotes a distillation with a nonempty student_system over stdio", async () => {
     const args = {
       teacher: "t",

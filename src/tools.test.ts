@@ -540,7 +540,7 @@ describe("distillation tools (GRI-705 follow-up)", () => {
 });
 
 test("compare_fine_tune forwards a held-out file for the quote and the run", async () => {
-  const { calls, client } = api();
+  const { calls, client } = api(() => ({ id: "ftcmp_1" }));
   const [compare] = COMPARE_TOOLS;
   const args = z.object(compare?.inputSchema ?? {});
   for (const given of [{ dry_run: true }, { confirm_spend: true }])

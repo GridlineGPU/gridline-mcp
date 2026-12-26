@@ -1,6 +1,10 @@
 import { z } from "zod";
+import { isCredentialKey, REDACTED, unknownFields } from "./arguments.ts";
 import { GridlineApiError, type GridlineClient, seg } from "./client.ts";
+import { idempotencyKey, paidStart } from "./paid-start.ts";
 import { studentSystemProblem, type ToolDef } from "./tools.ts";
+
+export { CREDENTIAL_KEY, isCredentialKey, REDACTED } from "./arguments.ts";
 
 export const TASK_SERVING = ["batch", "exported", "near_line"] as const;
 export type TaskOptionRule =
@@ -53,10 +57,6 @@ const modelId = z
   .string()
   .regex(TASK_MODEL_ID, "teacher and student are model ids.")
   .describe("A model id.");
-export const CREDENTIAL_KEY =
-  /(apikey|secret|password|passwd|credentials?|authorization|token)$|^frontier(api)?(key|secret|token)$/;
-export const isCredentialKey = (key: string): boolean =>
-  CREDENTIAL_KEY.test(key.toLowerCase().replace(/[^a-z0-9]/g, ""));
 const METADATA_MESSAGE =
   "metadata is up to 16 string pairs (keys 1-64 characters, values up to 512, none starting gridline_), and may not carry a credential.";
 const metadata = z
@@ -117,6 +117,12 @@ export const TASK_REFUSAL_MESSAGES: Record<string, string> = {
     "A prompt is longer than the model's context; shorten the prompts or the instruction.",
   placement_unavailable: "No capacity is available for this job right now; retry later.",
   unsupported_version: "This request needs a newer client or API version.",
+};
+const MCP_REFUSAL_MESSAGES: Record<string, string> = {
+  permission_denied:
+    "This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
+  spend_cap_exceeded:
+    "This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.",
 };
 const REFUSAL_BY_STATUS: Record<number, string> = {
   401: "invalid_api_key",
@@ -187,10 +193,21 @@ const TEACHER_REQUIRED =
 const UNLABELLED =
   /^No teacher was named and [1-9][0-9]{0,8} rows of this dataset have no label\. Name a teacher to answer them, or send a fully labelled dataset\.$/;
 
-export function fixedRefusal(error: GridlineApiError): GridlineApiError {
+export function fixedRefusal(
+  error: GridlineApiError,
+  client: Pick<GridlineClient, "notLoggedInMessage" | "invalidKeyMessage">,
+): GridlineApiError {
+  if (error.status >= 300 && error.status < 400)
+    return new GridlineApiError(
+      `Gridline refused the request (HTTP ${error.status}, server_error): ${TASK_REFUSAL_MESSAGES.server_error}`,
+      error.status,
+      { code: "server_error" },
+    );
   if (error.code === "not_logged_in")
-    return new GridlineApiError(TASK_NOT_LOGGED_IN, 401, { code: "not_logged_in" });
-  if (error.status < 400 || error.status > 599) return error;
+    return new GridlineApiError(client.notLoggedInMessage ?? TASK_NOT_LOGGED_IN, 401, {
+      code: "not_logged_in",
+    });
+  if (error.status < 400) return error;
   const known = error.code !== null && Object.hasOwn(TASK_REFUSAL_MESSAGES, error.code);
   const code = known
     ? String(error.code)
@@ -204,11 +221,13 @@ export function fixedRefusal(error: GridlineApiError): GridlineApiError {
       error.message === TEACHER_REQUIRED ||
       UNLABELLED.test(error.message))
       ? error.message
-      : TASK_REFUSAL_MESSAGES[code];
+      : ((code === "invalid_api_key" ? client.invalidKeyMessage : undefined) ??
+        (known ? MCP_REFUSAL_MESSAGES[code] : undefined) ??
+        TASK_REFUSAL_MESSAGES[code]);
   return new GridlineApiError(
     `Gridline refused the request (HTTP ${error.status}, ${code}): ${shown}`,
     error.status,
-    { code, param: safeParam(error.param) },
+    { code, param: safeParam(error.param), cause: error },
   );
 }
 
@@ -219,7 +238,7 @@ export function guarded(client: GridlineClient): GridlineClient {
       try {
         return await call(...args);
       } catch (error) {
-        throw error instanceof GridlineApiError ? fixedRefusal(error) : error;
+        throw error instanceof GridlineApiError ? fixedRefusal(error, client) : error;
       }
     };
   return {
@@ -239,9 +258,10 @@ export const TASK_OUTPUT_KEYS: Record<string, readonly string[]> = {
 };
 const SPEC_MESSAGE =
   "spec is {instruction, output, examples?}: output is a label, json or text object, examples are {input, output}";
-function validSpec(value: Record<string, unknown>): boolean {
+function validSpec(value: Record<string, unknown>, ctx: z.RefinementCtx): boolean {
   const output = value.output;
-  if (!only(value, TASK_SPEC_KEYS) || typeof output !== "object" || output === null) return false;
+  if (!only(value, TASK_SPEC_KEYS, ctx) || typeof output !== "object" || output === null)
+    return false;
   const allowed = TASK_OUTPUT_KEYS[String((output as Record<string, unknown>).type)];
   const examples = value.examples ?? [];
   return (
@@ -249,20 +269,26 @@ function validSpec(value: Record<string, unknown>): boolean {
     value.instruction.trim() !== "" &&
     allowed !== undefined &&
     Object.hasOwn(TASK_OUTPUT_KEYS, String((output as Record<string, unknown>).type)) &&
-    only(output, allowed) &&
+    only(output, allowed, ctx) &&
     Array.isArray(examples) &&
-    examples.every((item) => only(item, ["input", "output"]))
+    examples.every((item) => only(item, ["input", "output"], ctx))
   );
 }
 const DATA_MESSAGE = 'data is {"prompts_file": "file-..."} or {"dataset": {"id", "version"}}.';
 const FILE_ID = /^file-[a-f0-9]{32}$/;
 const DATASET_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const only = (value: unknown, allowed: readonly string[]): value is Record<string, unknown> =>
-  typeof value === "object" &&
-  value !== null &&
-  !Array.isArray(value) &&
-  Object.keys(value).every((key) => allowed.includes(key));
-function validData(value: Record<string, unknown>): boolean {
+function only(
+  value: unknown,
+  allowed: readonly string[],
+  ctx: z.RefinementCtx,
+): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (unknown.length) ctx.addIssue({ code: "custom", message: unknownFields(unknown) });
+  return unknown.length === 0;
+}
+function validData(value: Record<string, unknown>, ctx: z.RefinementCtx): boolean {
+  if (!only(value, ["prompts_file", "dataset"], ctx)) return false;
   const keys = Object.keys(value);
   if (keys.length !== 1) return false;
   if (keys[0] === "prompts_file")
@@ -270,7 +296,7 @@ function validData(value: Record<string, unknown>): boolean {
   const dataset = value.dataset;
   return (
     keys[0] === "dataset" &&
-    only(dataset, ["id", "version"]) &&
+    only(dataset, ["id", "version"], ctx) &&
     typeof dataset.id === "string" &&
     DATASET_ID.test(dataset.id) &&
     (dataset.version === undefined ||
@@ -278,16 +304,21 @@ function validData(value: Record<string, unknown>): boolean {
       (typeof dataset.version === "string" && DATASET_ID.test(dataset.version)))
   );
 }
-const data = z
-  .record(z.string(), z.unknown())
-  .refine(validData, DATA_MESSAGE)
-  .describe(DATA_MESSAGE);
+function taskRecord(
+  valid: (value: Record<string, unknown>, ctx: z.RefinementCtx) => boolean,
+  message: string,
+) {
+  return z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
+    if (!valid(value, ctx) && ctx.issues.length === 0) ctx.addIssue({ code: "custom", message });
+  });
+}
+const data = taskRecord(validData, DATA_MESSAGE).describe(DATA_MESSAGE);
 const IMPROVE_DATA_MESSAGE =
   'data for improve is {"dataset": {"id", "version"}}: only a dataset keeps the frozen held-out set.';
-const improveData = z
-  .record(z.string(), z.unknown())
-  .refine((value) => validData(value) && "dataset" in value, IMPROVE_DATA_MESSAGE)
-  .describe(IMPROVE_DATA_MESSAGE);
+const improveData = taskRecord(
+  (value, ctx) => validData(value, ctx) && "dataset" in value,
+  IMPROVE_DATA_MESSAGE,
+).describe(IMPROVE_DATA_MESSAGE);
 export function taskOptionOk(rule: TaskOptionRule, value: unknown): boolean {
   if (rule[0] === "bool") return typeof value === "boolean";
   if (rule[0] === "enum") return typeof value === "string" && rule[1].includes(value);
@@ -303,7 +334,7 @@ const options = z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
     if (rule === undefined)
       ctx.addIssue({
         code: "custom",
-        message: `options takes only: ${TASK_OPTION_KEYS.join(", ")}`,
+        message: `${unknownFields([key])}. options takes only: ${TASK_OPTION_KEYS.join(", ")}`,
       });
     else if (item !== null && !taskOptionOk(rule, item))
       ctx.addIssue({
@@ -316,8 +347,6 @@ const options = z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
 const invalid = (message: string) =>
   new GridlineApiError(message, 502, { code: "remote_contract_invalid" });
 const seen = (value: unknown) => value as Record<string, unknown>;
-
-export const REDACTED = "[redacted]";
 
 function redact(item: unknown): unknown {
   const metadata = seen(item)?.metadata;
@@ -360,14 +389,15 @@ function judged(version: Record<string, unknown>): Record<string, unknown> {
   if (state === "in_progress" || version.status === "succeeded") return version;
   const job = shownId(version.distillation_job, JOB_ID);
   const number = typeof version.number === "number" ? String(version.number) : "?";
-  const where = `Task ${shownId(version.task, TASK_ID)} version ${number} (job ${job})`;
+  const task = `Task ${shownId(version.task, TASK_ID)} version ${number}`;
+  const where = `${task} (job ${job})`;
   if (state === "paused")
     return {
       ...version,
       state,
       action:
         version.status === "awaiting_review"
-          ? `${where} waits for your review: read the sample with GET /distillation/jobs/${job}/review, then decide with POST to the same path.`
+          ? `${task} waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/${job}/review.`
           : `${where}: the teacher check advised stopping. Decide with POST /distillation/jobs/${job}/teacher_check.`,
     };
   return {
@@ -517,10 +547,9 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
   readOnly: false,
   inputSchema: {
     name,
-    spec: z
-      .record(z.string(), z.unknown())
-      .refine(validSpec, SPEC_MESSAGE)
-      .describe('The task: {"instruction", "output": {"type": "label" | "json" | "text", ...}}.'),
+    spec: taskRecord(validSpec, SPEC_MESSAGE).describe(
+      'The task: {"instruction", "output": {"type": "label" | "json" | "text", ...}}.',
+    ),
     teacher: modelId
       .optional()
       .describe(
@@ -533,6 +562,7 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
     dry_run: z.boolean().optional(),
     metadata: metadata.optional(),
     confirm_spend: z.boolean().optional().describe("Must be true unless dry_run is true."),
+    idempotency_key: idempotencyKey,
   },
   run: async (client, args) => {
     const dryRun = args.dry_run === true;
@@ -542,8 +572,14 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
         400,
         { param: "spend_cap_usd", code: "spend_cap_required" },
       );
-    const { confirm_spend: _confirm, dry_run: _dry, ...body } = args;
-    const answer = await client.post("/tasks", { ...body, ...(dryRun ? { dry_run: true } : {}) });
+    const { confirm_spend: _confirm, dry_run: _dry, idempotency_key: _key, ...body } = args;
+    const answer = await paidStart(client, args, {
+      path: "/tasks",
+      body: { ...body, ...(dryRun ? { dry_run: true } : {}) },
+      what: "version",
+      check: "task_list for a new task",
+      object: "task",
+    });
     if (dryRun) return boundQuote(answer, "task.dry_run", args);
     const task = expect(answer, "task");
     const latest = seen(task.latest_version);

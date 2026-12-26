@@ -27,7 +27,7 @@ async function main(): Promise<void> {
       : { token: await readTokenFile(tokenFile), source: null };
   if (session.token !== null && session.source === null) session.source = "file";
   const client = createClient({ ...config, token: () => session.token });
-  const login = createLogin({ authUrl, tokenFile, session, fetch });
+  const login = createLogin({ authUrl, apiUrl: config.baseUrl, tokenFile, session, fetch });
   const account = createAccountTools({ authUrl, tokenFile, session, fetch });
   const server = createServer(client, login, account);
   await server.connect(new StdioServerTransport());
