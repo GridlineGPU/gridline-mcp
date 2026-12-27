@@ -1,7 +1,9 @@
 import { lstat, readFile, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { z } from "zod";
+import { strictInput } from "./arguments.ts";
 import { GridlineApiError, type GridlineClient, seg } from "./client.ts";
+import { idempotencyKey, paidStart } from "./paid-start.ts";
 
 export type ToolResult = Readonly<{
   content: ReadonlyArray<{ type: "text"; text: string }>;
@@ -98,17 +100,50 @@ const confirmSpend = z
     "Must be true for this call to run: you have read the quote or price and accept the charge.",
   );
 
+const LOCAL_ARGS = ["confirm_spend", "idempotency_key"];
 function body(
   args: Record<string, unknown>,
   omit: readonly string[] = [],
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args))
-    if (value !== undefined && key !== "confirm_spend" && !omit.includes(key)) out[key] = value;
+    if (value !== undefined && !LOCAL_ARGS.includes(key) && !omit.includes(key)) out[key] = value;
   return out;
 }
 
 const str = (value: unknown): string => String(value);
+
+const LIST_TOOL_LIST: ToolDef[] = [
+  {
+    name: "list_batches",
+    title: "List batches",
+    description: `List your batches, newest first. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { ...pageArgs },
+    run: (client, args) =>
+      client.get("/batches", {
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+  {
+    name: "list_eval_runs",
+    title: "List an eval's runs",
+    description: `List an eval's runs, newest first. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { eval_id: id("Eval id (eval_...)."), ...pageArgs },
+    run: (client, args) =>
+      client.get(`/evals/${seg(str(args.eval_id))}/runs`, {
+        order: "desc",
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+];
+
+export const LIST_TOOLS: readonly ToolDef[] = Object.freeze(LIST_TOOL_LIST);
 
 const TOOL_LIST: ToolDef[] = [
   {
@@ -149,6 +184,8 @@ const TOOL_LIST: ToolDef[] = [
       model: z.string().min(1).describe("Base model id, e.g. qwen3.5-9b (see list_models)."),
       training_file: id("File id of the training data (purpose fine-tune)."),
       validation_file: id("Optional validation file id.").optional(),
+      max_charge_usd: z.string().min(1).optional(),
+      integrations: z.array(z.unknown()).max(0).nullable().optional(),
       method: z
         .union([z.enum(["lora", "qlora"]), z.record(z.string(), z.unknown())])
         .optional()
@@ -164,8 +201,15 @@ const TOOL_LIST: ToolDef[] = [
           "true: return the quote and the credit check only; nothing is created or charged.",
         ),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
-    run: (client, args) => client.post("/fine_tuning/jobs", body(args)),
+    run: (client, args) =>
+      paidStart(client, args, {
+        path: "/fine_tuning/jobs",
+        body: body(args),
+        what: "fine-tuning job",
+        check: "list_fine_tunes",
+      }),
   },
   {
     name: "list_fine_tunes",
@@ -226,12 +270,18 @@ const TOOL_LIST: ToolDef[] = [
       completion_window: z.enum(["24h", "72h"]).optional().describe('Default "24h".'),
       metadata: z.record(z.string(), z.string()).optional(),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: (client, args) =>
-      client.post("/batches", {
-        endpoint: "/v1/chat/completions",
-        completion_window: "24h",
-        ...body(args),
+      paidStart(client, args, {
+        path: "/batches",
+        body: {
+          endpoint: "/v1/chat/completions",
+          completion_window: "24h",
+          ...body(args),
+        },
+        what: "batch",
+        check: "list_batches",
       }),
   },
   {
@@ -319,9 +369,15 @@ const TOOL_LIST: ToolDef[] = [
       dry_run: z.boolean().optional().describe("true: return the quote only; nothing runs."),
       metadata: z.record(z.string(), z.string()).optional(),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: (client, args) =>
-      client.post(`/evals/${seg(str(args.eval_id))}/runs`, body(args, ["eval_id"])),
+      paidStart(client, args, {
+        path: `/evals/${seg(str(args.eval_id))}/runs`,
+        body: body(args, ["eval_id"]),
+        what: "eval run",
+        check: "list_eval_runs for this eval",
+      }),
   },
   {
     name: "get_eval_run",
@@ -407,6 +463,7 @@ const TOOL_LIST: ToolDef[] = [
         .describe(
           "Keep teacher answers cut at max_tokens in the training file (default false: they are left out, still billed).",
         ),
+      capacity_wait_hours: z.number().int().min(1).max(72).nullable().optional(),
       spend_cap_usd: z
         .number()
         .positive()
@@ -421,6 +478,7 @@ const TOOL_LIST: ToolDef[] = [
           "true: return the quote only; no job is created and nothing is charged (a local prompts file is still uploaded, free).",
         ),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: async (client, args) => {
       const problem = studentSystemProblem(args.student_system);
@@ -435,10 +493,17 @@ const TOOL_LIST: ToolDef[] = [
         args.prompts === undefined
           ? str(args.prompts_file)
           : await uploadPrompts(client, str(args.prompts));
-      const answer = await client.post(
-        "/distillation/jobs",
-        body({ ...args, prompts_file: fileId }, ["prompts"]),
-      );
+      const answer = await paidStart(client, args, {
+        path: "/distillation/jobs",
+        body: body({ ...args, prompts_file: fileId }, ["prompts"]),
+        what: "distillation job",
+        check: "list_distillations",
+        ...(args.prompts === undefined
+          ? {}
+          : {
+              note: `(your prompts were uploaded as ${fileId}; to repeat this exact request, send that id as prompts_file instead of prompts, with the same key)`,
+            }),
+      });
       if (
         args.dry_run === true &&
         typeof answer === "object" &&

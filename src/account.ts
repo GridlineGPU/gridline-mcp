@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
 import { z } from "zod";
 import type { FetchLike } from "./client.ts";
-import { LoginError, type Session, writeTokenFile } from "./login.ts";
+import {
+  checkTokenFile,
+  forgetKeyFiles,
+  LoginError,
+  type Session,
+  writeTokenFile,
+} from "./login.ts";
 import { MCP_VERSION } from "./version.ts";
 
 const SENDER = /^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i;
@@ -71,14 +76,19 @@ function errorOf(json: Json, fallback: string): { code: string; message: string 
 export function createAccountTools(options: AccountOptions): readonly AccountTool[] {
   const origin = new URL(options.authUrl).origin;
 
-  async function call(method: string, path: string, body?: unknown, auth = true): Promise<Answer> {
+  async function call(
+    method: string,
+    path: string,
+    body?: unknown,
+    auth: boolean | string = true,
+  ): Promise<Answer> {
     const headers: Record<string, string> = {
       accept: "application/json",
       "user-agent": `gridline-mcp/${MCP_VERSION}`,
     };
     if (body !== undefined) headers["content-type"] = "application/json";
-    if (auth && options.session.token !== null)
-      headers.authorization = `Bearer ${options.session.token}`;
+    const bearer = auth === true ? options.session.token : auth || null;
+    if (bearer !== null) headers.authorization = `Bearer ${bearer}`;
     let response: Response;
     try {
       response = await options.fetch(`${origin}${path}`, {
@@ -117,6 +127,33 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
     if (!t?.terms_of_use?.sha256 || !t.job_terms?.sha256 || typeof t.privacy !== "string")
       return null;
     return { terms_of_use: t.terms_of_use, job_terms: t.job_terms, privacy: t.privacy };
+  }
+
+  async function save(
+    key: string,
+    expires: unknown,
+    next: string,
+    howToEnd = `Delete it at ${origin}/dashboard/tokens.`,
+  ): Promise<Json | null> {
+    try {
+      await checkTokenFile(options.tokenFile);
+      await writeTokenFile(options.tokenFile, key, typeof expires === "string" ? expires : "");
+    } catch (error) {
+      const revoked = await call("POST", "/api/agent/key/revoke", undefined, key).then(
+        (answer) => answer.status === 200 && answer.json.revoked === true,
+        () => false,
+      );
+      const fate = revoked
+        ? "The new key was revoked."
+        : `Revocation was not confirmed. Treat the new key as still active. ${howToEnd}`;
+      const code = error instanceof LoginError ? error.code : "token_file_write_failed";
+      const reason =
+        error instanceof LoginError ? error.message : `Could not write ${options.tokenFile}.`;
+      return failed(code, `${reason} ${fate} ${next}`);
+    }
+    options.session.token = key;
+    options.session.source = "login";
+    return null;
   }
 
   const needKey = (): Json | null =>
@@ -174,6 +211,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             job_terms: current.job_terms.url,
             privacy: current.privacy,
           };
+        await checkTokenFile(options.tokenFile);
         if (typeof args.code !== "string") {
           const start = await call(
             "POST",
@@ -213,9 +251,13 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
           const error = errorOf(answer.json, "signup_failed");
           return failed(error.code, error.message);
         }
-        await writeTokenFile(options.tokenFile, key, typeof expires === "string" ? expires : "");
-        options.session.token = key;
-        options.session.source = "login";
+        const unsaved = await save(
+          key,
+          expires,
+          "The account now exists. Fix the file path, then call email_login with the same email.",
+          `Signing in with email_login revokes the signup key. You can also revoke it by setting a password at ${origin}/forgot-password.`,
+        );
+        if (unsaved !== null) return unsaved;
         return {
           status: "signed_up",
           email: account.email ?? args.email,
@@ -223,6 +265,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
           token_file: options.tokenFile,
           next: [
             "Then open the account once: add credit by card (add_credit, give the user the link). Until then uploads and jobs are refused.",
+            `The account has no password yet. To sign in to the website, the user sets one at ${origin}/forgot-password with this email. That ends the API key saved here: call email_login afterwards for a new one.`,
           ],
         };
       }),
@@ -238,6 +281,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       },
       readOnly: false,
       run: guarded(async (args) => {
+        await checkTokenFile(options.tokenFile);
         if (typeof args.code !== "string") {
           const sent = await call("POST", "/api/agent/login", { email: args.email }, false);
           if (sent.status >= 400) {
@@ -261,9 +305,12 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
           const error = errorOf(answer.json, "login_failed");
           return failed(error.code, error.message);
         }
-        await writeTokenFile(options.tokenFile, key, typeof expires === "string" ? expires : "");
-        options.session.token = key;
-        options.session.source = "login";
+        const unsaved = await save(
+          key,
+          expires,
+          "That code has been used. Fix the file path, then call email_login with only the email for a new code.",
+        );
+        if (unsaved !== null) return unsaved;
         return { status: "logged_in", token_file: options.tokenFile };
       }),
     },
@@ -384,17 +431,32 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         if (missing !== null) return missing;
         const id = typeof args.id === "string" ? args.id : "";
         if (args.this_key === true && id === "") {
-          const answer = await call("POST", "/api/agent/key/revoke");
+          const used = options.session.token as string;
+          const fromFile = options.session.source !== "env";
+          const answer = await call("POST", "/api/agent/key/revoke", undefined, used);
           if (answer.status >= 400) {
             const error = errorOf(answer.json, "revoke_failed");
             return failed(error.code, error.message);
           }
-          if (options.session.source !== "env") {
-            await rm(options.tokenFile, { force: true });
-            await rm(`${options.tokenFile}.expires`, { force: true });
+          if (answer.status !== 200 || typeof answer.json.revoked !== "boolean")
+            return failed(
+              "revoke_failed",
+              "Revocation was not confirmed. Treat the key as still active.",
+            );
+          if (options.session.token === used) {
+            options.session.token = null;
+            options.session.source = null;
           }
-          options.session.token = null;
-          options.session.source = null;
+          if (fromFile) {
+            try {
+              await forgetKeyFiles(options.tokenFile, used);
+            } catch {
+              return failed(
+                "token_file_cleanup_failed",
+                "The key is no longer active. Its file could not be removed.",
+              );
+            }
+          }
           return {
             status: "revoked",
             message:

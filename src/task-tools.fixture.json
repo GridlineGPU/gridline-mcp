@@ -871,6 +871,7 @@
   "improve_dry_run": {
     "object": "task.improve.dry_run",
     "task": "task-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "task_revision": 1,
     "number": 2,
     "input": {
       "dataset": {
