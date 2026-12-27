@@ -443,7 +443,7 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
     }
   });
 
-  test("a 3xx that is not followed says retry later, whatever its code says", async () => {
+  test("a 3xx says retry later, or that a paid start may have started, whatever its code says", async () => {
     for (const code of ["spend_cap_exceeded", "not_logged_in", "something_else", null]) {
       const { call } = await open(
         async () =>
@@ -458,7 +458,12 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
         ["task_list", {}],
       ] as const)
         expect(JSON.parse(await call(name, args)).error).toEqual({
-          message: `Gridline refused the request (HTTP 307, server_error): The server could not complete the request; retry later.${name === "task_create" ? " This request started no billed version." : ""}`,
+          message:
+            name === "task_create"
+              ? expect.stringMatching(
+                  /^Gridline answered with a redirect \(HTTP 307\), which was not followed\. A billed version may have started; check task_list for a new task before retrying\./,
+                )
+              : "Gridline refused the request (HTTP 307, server_error): The server could not complete the request; retry later.",
           status: 307,
           code: "server_error",
           param: null,
@@ -508,6 +513,7 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
       await ask(refused(400, code, "SECRET"), "task_create", createArgs());
     await ask(refused(403, null, "SECRET"), "task_list", {});
     await ask(refused(307, null, "SECRET"), "task_list", {});
+    await ask(refused(307, null, "SECRET"), "task_create", createArgs());
     for (const message of [
       "teacher is a model id.",
       "teacher is required: send a model id. GET /v1/models lists the models for this account.",

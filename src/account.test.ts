@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ACCOUNT_TOOL_NAMES, type AccountTool, createAccountTools } from "./account.ts";
 import type { FetchLike } from "./client.ts";
-import type { Session } from "./login.ts";
+import { readTokenFile, type Session } from "./login.ts";
 
 const KEY = `gla_${"A".repeat(43)}`;
 const TERMS = { sha256: "a".repeat(64), url: "https://gridlinegpu.com/terms.md" };
@@ -624,6 +624,90 @@ describe("MCP key tools (GRI-905)", () => {
         before.size,
       ]);
       expect(readFileSync(`${h.tokenFile}.expires`, "utf8")).toBe(EXPIRES);
+    });
+
+  const openFolder = (file: string) => {
+    writeFileSync(file, `${KEY}\n`, { mode: 0o600 });
+    chmodSync(dirname(file), 0o755);
+  };
+  const cleanup = async (h: ReturnType<typeof harness>) => {
+    const { status, code, message } = await h.tool("revoke_key").run({ this_key: true });
+    expect([status, code]).toEqual(["failed", "token_file_cleanup_failed"]);
+    expect(h.session.token).toBeNull();
+    expect(String(message).includes("gla_")).toBe(false);
+    return message;
+  };
+  const inOpenFolder = (file: string) =>
+    `The key is no longer active. Its file could not be removed: ${dirname(file)} must be a folder you own with mode 0700.`;
+
+  for (const mode of [0o600, 0o400])
+    test(`a revoked key in a folder others can open, mode ${mode.toString(8)}, is not loaded again`, async () => {
+      const h = savedKey((file) => {
+        openFolder(file);
+        chmodSync(file, mode);
+      });
+      expect((await readTokenFile(h.tokenFile)) === KEY).toBe(true);
+      expect(await cleanup(h)).toBe(
+        `${inOpenFolder(h.tokenFile)} It was emptied instead, so this server can't load the key again. Left on disk: ${h.tokenFile} (empty). Delete it before you log in again.`,
+      );
+      expect(readFileSync(h.tokenFile, "utf8")).toBe("");
+      expect(await readTokenFile(h.tokenFile)).toBeNull();
+    });
+
+  test("the expiry date left beside an emptied key file is named", async () => {
+    const h = savedKey((file) => {
+      openFolder(file);
+      writeFileSync(`${file}.expires`, EXPIRES);
+    });
+    expect(await cleanup(h)).toEndWith(
+      ` Left on disk: ${h.tokenFile} (empty) and ${h.tokenFile}.expires (the key's old expiry date). Delete both before you log in again.`,
+    );
+    expect(readFileSync(`${h.tokenFile}.expires`, "utf8")).toBe(EXPIRES);
+  });
+
+  test("a revoked key behind a linked folder is emptied, and the link stays", async () => {
+    const h = savedKey(() => {});
+    const real = `${dirname(h.tokenFile)}-real`;
+    rmSync(dirname(h.tokenFile), { recursive: true });
+    mkdirSync(real, { mode: 0o700 });
+    writeFileSync(join(real, "python-token"), KEY, { mode: 0o600 });
+    symlinkSync(real, dirname(h.tokenFile));
+    expect(await cleanup(h)).toContain(`Left on disk: ${h.tokenFile} (empty).`);
+    expect(await readTokenFile(h.tokenFile)).toBeNull();
+    expect(lstatSync(dirname(h.tokenFile)).isSymbolicLink()).toBe(true);
+  });
+
+  test("a revoked key that others can read is left as it is, and the error says so", async () => {
+    const h = savedKey((file) => {
+      openFolder(file);
+      chmodSync(file, 0o644);
+    });
+    expect(await cleanup(h)).toBe(
+      `${inOpenFolder(h.tokenFile)} Left on disk: ${h.tokenFile} (still holds the revoked key). Delete it, or this server may load the key again.`,
+    );
+    expect(readFileSync(h.tokenFile, "utf8")).toBe(`${KEY}\n`);
+  });
+
+  for (const [name, put] of [
+    ["another key", (file: string) => writeFileSync(file, `${OTHER}\n`, { mode: 0o600 })],
+    ["notes", (file: string) => writeFileSync(file, "my notes", { mode: 0o600 })],
+    ["nothing", () => {}],
+    [
+      "a link to its own key",
+      (file: string) => {
+        writeFileSync(`${file}-2`, `${KEY}\n`, { mode: 0o600 });
+        symlinkSync(`${file}-2`, file);
+      },
+    ],
+  ] as const)
+    test(`revoke_key in a folder others can open leaves ${name} at the key's path alone`, async () => {
+      const h = savedKey((file) => {
+        put(file);
+        chmodSync(dirname(file), 0o755);
+      });
+      const before = existsSync(h.tokenFile) ? readFileSync(h.tokenFile, "utf8") : null;
+      await revokeThis(h);
+      expect(existsSync(h.tokenFile) ? readFileSync(h.tokenFile, "utf8") : null).toBe(before);
     });
 
   test("revoke_key this_key leaves notes at the expiry path alone", async () => {

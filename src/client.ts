@@ -83,7 +83,11 @@ export function scrub(text: string, token: string): string {
   return token.length >= 4 ? text.split(token).join("[redacted]") : text;
 }
 
-export type PostOptions = Readonly<{ headers?: Record<string, string>; keepalive?: boolean }>;
+export type PostOptions = Readonly<{
+  headers?: Record<string, string>;
+  keepalive?: boolean;
+  redirect?: "manual";
+}>;
 
 export type GridlineClient = Readonly<{
   get(path: string, query?: Record<string, string | number | undefined>): Promise<unknown>;
@@ -125,8 +129,8 @@ export function createClient(config: GridlineConfig): GridlineClient {
     try {
       const request = init(token);
       response = await config.fetch(`${config.baseUrl}${path}`, request);
-      if (response.ok || (request.redirect === "manual" && response.status === 302))
-        return response;
+      const signed = request.method === "GET" && request.redirect === "manual";
+      if (response.ok || (signed && response.status === 302)) return response;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new GridlineApiError(scrub(`Request failed: ${message}`, token), 0, { cause: error });

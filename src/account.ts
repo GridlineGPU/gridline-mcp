@@ -4,6 +4,7 @@ import type { FetchLike } from "./client.ts";
 import {
   checkTokenFile,
   forgetKeyFiles,
+  keyFileLeft,
   LoginError,
   type Session,
   writeTokenFile,
@@ -450,11 +451,14 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
           if (fromFile) {
             try {
               await forgetKeyFiles(options.tokenFile, used);
-            } catch {
-              return failed(
-                "token_file_cleanup_failed",
-                "The key is no longer active. Its file could not be removed.",
-              );
+            } catch (error) {
+              const left = await keyFileLeft(options.tokenFile, used);
+              const why = error instanceof LoginError ? `: ${error.message}` : ".";
+              if (left !== null)
+                return failed(
+                  "token_file_cleanup_failed",
+                  `The key is no longer active. Its file could not be removed${why} ${left}`,
+                );
             }
           }
           return {

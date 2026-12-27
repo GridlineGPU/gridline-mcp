@@ -33,6 +33,7 @@ type PaidStart = Readonly<{
   what: string;
   check: string;
   object?: string;
+  complete?: (answer: Record<string, unknown>) => boolean;
   note?: string;
 }>;
 
@@ -47,12 +48,15 @@ export async function paidStart(
     const answer = await client.post(start.path, start.body, {
       headers: { [KEY_HEADER]: key },
       keepalive: false,
+      redirect: "manual",
     });
-    const { id, object } = (answer ?? {}) as Record<string, unknown>;
+    const reply = (answer ?? {}) as Record<string, unknown>;
+    const { id, object } = reply;
     if (
       typeof id !== "string" ||
       id === "" ||
-      (start.object !== undefined && object !== start.object)
+      (start.object !== undefined && object !== start.object) ||
+      start.complete?.(reply) === false
     )
       throw new GridlineApiError("Invalid response shape", 200, {
         code: "remote_contract_invalid",
@@ -81,6 +85,14 @@ function startError(thrown: unknown, key: string, start: PaidStart): GridlineApi
         );
   const say = (message: string, code = error.code) =>
     new GridlineApiError(message, error.status, { code, param: error.param, type: error.type });
+  const unsure = (failed: string) =>
+    say(
+      `${failed} A billed ${what} may have started; check ${check} before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key ${key}.${note === undefined ? "" : ` ${note}`}`,
+    );
+  if (error.status >= 300 && error.status < 400)
+    return unsure(
+      `Gridline answered with a redirect (HTTP ${error.status}), which was not followed.`,
+    );
   const server = error.cause instanceof GridlineApiError ? error.cause : error;
   if (server.code === "idempotency_key_in_use")
     return say(
@@ -97,13 +109,11 @@ function startError(thrown: unknown, key: string, start: PaidStart): GridlineApi
       `The ${what} that Idempotency-Key ${key} started no longer exists. This request started nothing. Use a new key to start another one.`,
       server.code,
     );
-  if ((error.status >= 300 && error.status < 500) || neverSent(error))
+  if ((error.status >= 400 && error.status < 500) || neverSent(error))
     return say(`${sentence(error.message)} This request started no billed ${what}.`);
-  const failed =
+  return unsure(
     error.status < 500
       ? sentence(error.message)
-      : `Gridline request failed: HTTP ${error.status}.${error.reason === null ? "" : ` The server said: "${error.reason}"${sentence(error.reason).slice(error.reason.length)}`}`;
-  return say(
-    `${failed} A billed ${what} may have started; check ${check} before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key ${key}.${note === undefined ? "" : ` ${note}`}`,
+      : `Gridline request failed: HTTP ${error.status}.${error.reason === null ? "" : ` The server said: "${error.reason}"${sentence(error.reason).slice(error.reason.length)}`}`,
   );
 }

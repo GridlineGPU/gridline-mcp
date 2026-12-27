@@ -141,11 +141,11 @@ Check rates and minimums at <https://gridlinegpu.com/pricing>.
 ### When a paid start fails
 
 Each of these tools sends its start once, with one `Idempotency-Key`: the one you pass as
-`idempotency_key`, or a new one.
+`idempotency_key`, or a new one. It does not follow a redirect.
 
-- If the answer was lost, timed out, had no ID or was an HTTP 5xx, the job may have started. The error
-  says so, names the key and says which tool to check. A second start can be a second bill, so check
-  before you send it again, even with the same key.
+- If the answer was lost, timed out, was incomplete, or was a redirect or an HTTP 5xx, the job may
+  have started. The error says so, names the key and says which tool to check. A second start can be
+  a second bill, so check before you send it again, even with the same key.
 - If the server refused the request (HTTP 4xx), that request started nothing you pay for. A refused
   eval run or comparison can still appear in your list as failed.
 

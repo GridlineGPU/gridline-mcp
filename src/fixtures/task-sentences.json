@@ -1,7 +1,7 @@
 {
   "both": {
     "Create a task": [],
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. A dry run shows the quote even if it exceeds spend_cap_usd. A paid start over the cap is refused (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
       "create_distillation"
     ],
     "The task: {\"instruction\", \"output\": {\"type\": \"label\" | \"json\" | \"text\", ...}}.": [],
@@ -11,6 +11,9 @@
     "Must be true unless dry_run is true.": [],
     "Idempotency-Key to send with a paid start: 1 to 128 characters, letters, digits and - _ . : ~ + / =. Leave it out to send a new one. If the answer is lost, check for what may have started before you send it again, even with the same key.": [],
     "This request started no billed version.": [],
+    "Gridline answered with a redirect (HTTP <status>), which was not followed. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
+      "task_list"
+    ],
     "Invalid response shape. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
       "task_list"
     ],
@@ -83,7 +86,6 @@
     "The answer is not a list object.": [],
     "The answer is not a task.version object.": [],
     "The answer is not a task.deleted object.": [],
-    "The new task has no first version.": [],
     "The task was not reported deleted.": [],
     "Send at least one of name, metadata or serving.": [],
     "The answer is not a task.dry_run quote marked dry_run: true, so this tool cannot tell that no job started. Check list_distillations for a job you did not mean to start and cancel it with cancel_distillation; run the dry run again only after that.": [

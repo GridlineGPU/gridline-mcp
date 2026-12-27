@@ -556,7 +556,7 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
   name: "task_create",
   title: "Create a task",
   description:
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. A dry run shows the quote even if it exceeds spend_cap_usd. A paid start over the cap is refused (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
   spends: true,
   readOnly: false,
   inputSchema: {
@@ -593,12 +593,11 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
       what: "version",
       check: "task_list for a new task",
       object: "task",
+      complete: ({ latest_version }) => Number(record(latest_version)?.number) >= 1,
     });
     if (dryRun) return boundQuote(answer, "task.dry_run", args);
     const task = expect(answer, "task");
     const latest = seen(task.latest_version);
-    if (typeof task.latest_version !== "object" || task.latest_version === null)
-      throw invalid("The new task has no first version.");
     const shown = judged(latest);
     return shown === latest ? task : { ...task, latest_version: shown };
   },

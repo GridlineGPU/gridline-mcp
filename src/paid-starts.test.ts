@@ -123,7 +123,7 @@ function api(fault: ((sent: Sent) => Answer | Promise<Answer>) | null = null, ke
       object: start?.object,
       id: `${path}#${started.length + 1}`,
       status: "queued",
-      latest_version: { object: "task.version", status: "queued" },
+      latest_version: { object: "task.version", number: 1, status: "queued" },
     };
     if (!quote && earlier === undefined) {
       started.push(String(answer.id));
@@ -435,6 +435,43 @@ describe.each(CASES)("over a real connection, %s server: %s", (kind, name, start
     },
   );
 
+  test.each([301, 302, 303, 307, 308])(
+    "a %i is not followed: sent once, and it may have started",
+    async (status) => {
+      const seen: string[] = [];
+      const server = createHttpServer((request, response) => {
+        seen.push(`${request.method} ${request.url}`);
+        request.resume().on("end", () => {
+          if (seen.length === 1) response.writeHead(status, { location: "/elsewhere" }).end();
+          else
+            response
+              .writeHead(200, { "content-type": "application/json" })
+              .end(JSON.stringify({ id: "job_1", object: start.object }));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      try {
+        const { call } = await SERVERS[kind](globalThis.fetch, {
+          baseUrl: `http://127.0.0.1:${port}`,
+        });
+        const { text } = await call(name, args);
+        expect(seen).toEqual([`POST ${start.path}`]);
+        expect(JSON.parse(text).error).toMatchObject({
+          status,
+          message: lostText(
+            `Gridline answered with a redirect (HTTP ${status}), which was not followed.`,
+            start,
+            KEY,
+          ),
+        });
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+    },
+  );
+
   test("a first connection that is refused started nothing billed", async () => {
     const api = await dropsPaidPost("stops");
     api.stop();
@@ -481,6 +518,17 @@ describe.each(["local", "hosted"] as const)("the %s server's paid tools", (kind)
     for (const [, name, { check }] of tested) {
       expect(Object.keys(schemas.get(name)?.properties ?? {})).toContain("idempotency_key");
       expect(names).toContain(check.split(" ")[0] ?? "");
+    }
+  });
+
+  test("a new task without its first version's number may have started", async () => {
+    const start = STARTS.task_create as Start;
+    for (const latest_version of [undefined, null, {}, { number: null }, { number: 0 }]) {
+      const stub = api(() => Response.json({ id: "task_1", object: "task", latest_version }));
+      const { message } = await failed(kind, "task_create", start.args, stub);
+      const key = stub.paid[0]?.key ?? null;
+      expect(message).toBe(lostText("Invalid response shape.", start, key));
+      expect(stub.paid).toHaveLength(1);
     }
   });
 

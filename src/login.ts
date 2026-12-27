@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { constants } from "node:fs";
 import files, { lstat, mkdir, open, readFile, rm, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -179,6 +180,46 @@ export async function forgetKeyFiles(path: string, key: string): Promise<void> {
     if ((await savedText(expires, "expiry").catch(() => null)) !== null)
       await rm(expires, { force: true });
   });
+}
+
+async function emptyKeyFile(path: string, key: string): Promise<"absent" | "emptied" | "kept"> {
+  const flags = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const held = await open(path, constants.O_RDONLY | flags).catch(() => null);
+  let state: "absent" | "emptied" | "kept" = "absent";
+  if (held === null) return state;
+  try {
+    const info = await held.stat();
+    if (!info.isFile() || info.size > 256 || (await held.readFile("utf8")).trim() !== key)
+      return state;
+    state = "kept";
+    const uid = typeof process.getuid === "function" ? process.getuid() : info.uid;
+    if (info.uid !== uid || (info.mode & 0o077) !== 0) return state;
+    await held.chmod(0o600);
+    const file = await open(path, constants.O_WRONLY | flags);
+    try {
+      const latest = await file.stat();
+      const same = latest.ino === info.ino && latest.dev === info.dev;
+      if (same) await file.truncate(0);
+      state = same ? "emptied" : "absent";
+    } finally {
+      await file.close();
+    }
+  } catch {
+  } finally {
+    await held.close();
+  }
+  return state;
+}
+
+export async function keyFileLeft(path: string, key: string): Promise<string | null> {
+  const state = await emptyKeyFile(path, key);
+  if (state === "absent") return null;
+  const expires = `${path}.expires`;
+  const dated = (await savedText(expires, "expiry").catch(() => null)) !== null;
+  const left = `Left on disk: ${path} (${state === "emptied" ? "empty" : "still holds the revoked key"})${dated ? ` and ${expires} (the key's old expiry date)` : ""}. Delete ${dated ? "both" : "it"}`;
+  return state === "emptied"
+    ? `It was emptied instead, so this server can't load the key again. ${left} before you log in again.`
+    : `${left}, or this server may load the key again.`;
 }
 
 export async function writeTokenFile(
