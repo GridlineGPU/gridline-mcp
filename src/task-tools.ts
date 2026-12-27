@@ -6,7 +6,7 @@ import { studentSystemProblem, type ToolDef } from "./tools.ts";
 
 export { CREDENTIAL_KEY, isCredentialKey, REDACTED } from "./arguments.ts";
 
-export const TASK_SERVING = ["batch", "exported", "near_line"] as const;
+export const TASK_SERVING = ["batch"] as const;
 export type TaskOptionRule =
   | readonly ["int", number, number]
   | readonly ["number", number, number]
@@ -141,6 +141,7 @@ export const TASK_PARAM_WORDS = [
   "distillation_method",
   "dry_run",
   "examples",
+  "expires_after",
   "file",
   "id",
   "input",
@@ -269,9 +270,9 @@ function validSpec(value: Record<string, unknown>, ctx: z.RefinementCtx): boolea
     value.instruction.trim() !== "" &&
     allowed !== undefined &&
     Object.hasOwn(TASK_OUTPUT_KEYS, String((output as Record<string, unknown>).type)) &&
-    only(output, allowed, ctx) &&
+    only(output, allowed, ctx, "output") &&
     Array.isArray(examples) &&
-    examples.every((item) => only(item, ["input", "output"], ctx))
+    examples.every((item, index) => only(item, ["input", "output"], ctx, "examples", index))
   );
 }
 const DATA_MESSAGE = 'data is {"prompts_file": "file-..."} or {"dataset": {"id", "version"}}.';
@@ -281,14 +282,20 @@ function only(
   value: unknown,
   allowed: readonly string[],
   ctx: z.RefinementCtx,
+  ...path: (string | number)[]
 ): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unknown.length) ctx.addIssue({ code: "custom", message: unknownFields(unknown) });
+  if (unknown.length)
+    ctx.addIssue({ code: "custom", path, message: unknownFields(unknown, allowed) });
   return unknown.length === 0;
 }
-function validData(value: Record<string, unknown>, ctx: z.RefinementCtx): boolean {
-  if (!only(value, ["prompts_file", "dataset"], ctx)) return false;
+function validData(
+  value: Record<string, unknown>,
+  ctx: z.RefinementCtx,
+  allowed: readonly string[] = ["prompts_file", "dataset"],
+): boolean {
+  if (!only(value, allowed, ctx)) return false;
   const keys = Object.keys(value);
   if (keys.length !== 1) return false;
   if (keys[0] === "prompts_file")
@@ -296,7 +303,7 @@ function validData(value: Record<string, unknown>, ctx: z.RefinementCtx): boolea
   const dataset = value.dataset;
   return (
     keys[0] === "dataset" &&
-    only(dataset, ["id", "version"], ctx) &&
+    only(dataset, ["id", "version"], ctx, "dataset") &&
     typeof dataset.id === "string" &&
     DATASET_ID.test(dataset.id) &&
     (dataset.version === undefined ||
@@ -316,7 +323,7 @@ const data = taskRecord(validData, DATA_MESSAGE).describe(DATA_MESSAGE);
 const IMPROVE_DATA_MESSAGE =
   'data for improve is {"dataset": {"id", "version"}}: only a dataset keeps the frozen held-out set.';
 const improveData = taskRecord(
-  (value, ctx) => validData(value, ctx) && "dataset" in value,
+  (value, ctx) => validData(value, ctx, ["dataset"]),
   IMPROVE_DATA_MESSAGE,
 ).describe(IMPROVE_DATA_MESSAGE);
 export function taskOptionOk(rule: TaskOptionRule, value: unknown): boolean {
@@ -334,7 +341,7 @@ const options = z.record(z.string(), z.unknown()).superRefine((value, ctx) => {
     if (rule === undefined)
       ctx.addIssue({
         code: "custom",
-        message: `${unknownFields([key])}. options takes only: ${TASK_OPTION_KEYS.join(", ")}`,
+        message: unknownFields([key], TASK_OPTION_KEYS),
       });
     else if (item !== null && !taskOptionOk(rule, item))
       ctx.addIssue({
@@ -413,6 +420,12 @@ function judged(version: Record<string, unknown>): Record<string, unknown> {
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? seen(value) : null;
 const USD_TEXT = /^\d+(\.\d{1,6})?$/;
+
+function exceedsCap(max: string, cap: number) {
+  const [dollars, fraction = ""] = max.split(".");
+  const micros = BigInt(`${dollars}${fraction.padEnd(6, "0")}`);
+  return micros > cap * 1_000_000 + 1e-6;
+}
 const VERSION_STATUSES: readonly string[] = [...TASK_IN_PROGRESS, ...TASK_PAUSED, ...TASK_TERMINAL];
 
 function startedJob(answer: unknown, tool: string): GridlineApiError | null {
@@ -503,9 +516,9 @@ function boundQuote(
   const retry = create
     ? "Run task_create with dry_run: true again with the same inputs"
     : "Re-read the task with task_get, then run task_improve again with the same inputs";
-  const broken = (what: string, step = retry) =>
+  const broken = (what: string) =>
     new GridlineApiError(
-      `The ${kind} quote ${what}, so it cannot be used. It is marked as a dry run, so it started no job. ${step}; this tool does not retry on its own.`,
+      `The ${kind} quote ${what}, so it cannot be used. It is marked as a dry run, so it started no job. ${retry}; this tool does not retry on its own.`,
       502,
       { code: "remote_contract_invalid" },
     );
@@ -514,14 +527,15 @@ function boundQuote(
     throw broken(
       "has no valid cost ceiling (version.max_total_usd, US dollars as a decimal string)",
     );
-  const cap = args.spend_cap_usd;
-  if (version.within_cap === false || (typeof cap === "number" && Number(max) > cap))
-    throw broken(
-      "is over your spend_cap_usd (version.max_total_usd), which Gridline should have refused",
-      "Raise spend_cap_usd to at least version.max_total_usd, or change the inputs",
-    );
   const mismatch = create ? createMismatch(top, args) : improveMismatch(top, args);
   if (mismatch !== null) throw broken(mismatch);
+  const cap = args.spend_cap_usd;
+  if (version.within_cap === false || (typeof cap === "number" && exceedsCap(max, cap)))
+    return {
+      ...top,
+      spend_cap_warning:
+        "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.",
+    };
   return top;
 }
 
@@ -542,7 +556,7 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
   name: "task_create",
   title: "Create a task",
   description:
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. spend_cap_usd refuses a quote over it (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. A dry run shows the quote even if it exceeds spend_cap_usd. A paid start over the cap is refused (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
   spends: true,
   readOnly: false,
   inputSchema: {
@@ -560,7 +574,7 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
     options: options.optional(),
     spend_cap_usd: z.number().positive().max(10_000).optional(),
     dry_run: z.boolean().optional(),
-    metadata: metadata.optional(),
+    metadata: metadata.nullable().optional(),
     confirm_spend: z.boolean().optional().describe("Must be true unless dry_run is true."),
     idempotency_key: idempotencyKey,
   },

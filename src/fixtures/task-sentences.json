@@ -1,7 +1,7 @@
 {
   "both": {
     "Create a task": [],
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. spend_cap_usd refuses a quote over it (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. A dry run shows the quote even if it exceeds spend_cap_usd. A paid start over the cap is refused (spend_cap_exceeded). Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
       "create_distillation"
     ],
     "The task: {\"instruction\", \"output\": {\"type\": \"label\" | \"json\" | \"text\", ...}}.": [],
@@ -75,12 +75,7 @@
     "Task <task> version 1 waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/<job>/review.": [],
     "Task <task> version 1 (job <job>): the teacher check advised stopping. Decide with POST /distillation/jobs/<job>/teacher_check.": [],
     "Task <task> version 1 (job <job>) has a status this tool does not know.": [],
-    "This call spends credit, so it needs confirm_spend: true. Read the quote first (create_fine_tune, create_eval_run or create_distillation with dry_run: true, the model's price from list_models or https://gridlinegpu.com/pricing), then call again with confirm_spend: true.": [
-      "create_fine_tune",
-      "create_eval_run",
-      "create_distillation",
-      "list_models"
-    ],
+    "This call can spend credit. If the tool supports dry_run, set it to true first for a quote. Otherwise, check the price at https://gridlinegpu.com/pricing. To accept the cost, call again with confirm_spend: true.": [],
     "task_create starts a paid version. Send dry_run: true to see its quote, then spend_cap_usd (at least the quote's max_total_usd) to run it.": [
       "task_create"
     ],
@@ -110,7 +105,7 @@
     "The task.dry_run quote has no valid cost ceiling (version.max_total_usd, US dollars as a decimal string), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
       "task_create"
     ],
-    "The task.dry_run quote is over your spend_cap_usd (version.max_total_usd), which Gridline should have refused, so it cannot be used. It is marked as a dry run, so it started no job. Raise spend_cap_usd to at least version.max_total_usd, or change the inputs; this tool does not retry on its own.": [],
+    "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.": [],
     "The task.dry_run quote does not carry the name you sent (name), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
       "task_create"
     ],
@@ -137,7 +132,6 @@
       "task_get",
       "task_improve"
     ],
-    "The task.improve.dry_run quote is over your spend_cap_usd (version.max_total_usd), which Gridline should have refused, so it cannot be used. It is marked as a dry run, so it started no job. Raise spend_cap_usd to at least version.max_total_usd, or change the inputs; this tool does not retry on its own.": [],
     "The task.improve.dry_run quote is for a different task than task_id, so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
       "task_get",
       "task_improve"
@@ -177,7 +171,7 @@
     "MCP error -32602: Input validation error: Invalid arguments for tool task_create: data is {\"prompts_file\": \"file-...\"} or {\"dataset\": {\"id\", \"version\"}}. at data": [
       "task_create"
     ],
-    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: Unrecognized key: \"[redacted]\". options takes only: n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours at options": [
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: Unrecognized key: \"[redacted]\". Supported fields are n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours. at options": [
       "task_create"
     ],
     "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.n_epochs is not a value the server accepts. at options": [
@@ -186,7 +180,7 @@
     "MCP error -32602: Input validation error: Invalid arguments for tool task_create: metadata is up to 16 string pairs (keys 1-64 characters, values up to 512, none starting gridline_), and may not carry a credential. at metadata": [
       "task_create"
     ],
-    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: data for improve is {\"dataset\": {\"id\", \"version\"}}: only a dataset keeps the frozen held-out set. at data": [
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: Unrecognized key: \"[redacted]\". The only supported field is dataset. at data": [
       "task_improve"
     ],
     "The task.dry_run quote names no dataset id and version (input), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
@@ -246,7 +240,7 @@
     "MCP error -32602: Input validation error: Invalid arguments for tool task_update: metadata is up to 16 string pairs (keys 1-64 characters, values up to 512, none starting gridline_), and may not carry a credential. at metadata": [
       "task_update"
     ],
-    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: Unrecognized key: \"[redacted]\". options takes only: n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours at options": [
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: Unrecognized key: \"[redacted]\". Supported fields are n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours. at options": [
       "task_improve"
     ],
     "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.n_epochs is not a value the server accepts. at options": [

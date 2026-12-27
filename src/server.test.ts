@@ -48,6 +48,7 @@ describe("MCP server over the protocol", () => {
     const { tools } = await client.listTools();
     await client.close();
     const hinted = tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name);
+    expect(hinted).toContain("download_results");
     for (const t of LOCAL_TOOLS.filter((tool) => tool.spends)) expect(hinted).toContain(t.name);
     for (const name of ["list_models", "upload_file", "get_batch"])
       expect(hinted).not.toContain(name);

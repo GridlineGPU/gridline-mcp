@@ -25,13 +25,22 @@ const publicFields = new Set([
   "validation_split",
 ]);
 
-export function unknownFields(keys: readonly string[]): string {
+export function unknownFields(keys: readonly string[], supported: readonly string[]): string {
   const names = keys.map((key) => JSON.stringify(publicFields.has(key) ? key : REDACTED));
-  return `Unrecognized ${names.length === 1 ? "key" : "keys"}: ${names.join(", ")}`;
+  const fields =
+    supported.length === 0
+      ? "This tool takes no inputs."
+      : supported.length === 1
+        ? `The only supported field is ${supported[0]}.`
+        : `Supported fields are ${supported.join(", ")}.`;
+  return `Unrecognized ${names.length === 1 ? "key" : "keys"}: ${names.join(", ")}. ${fields}`;
 }
 
 export function strictInput<T extends z.ZodRawShape>(shape: T) {
   return z.strictObject(shape, {
-    error: (issue) => (issue.code === "unrecognized_keys" ? unknownFields(issue.keys) : undefined),
+    error: (issue) =>
+      issue.code === "unrecognized_keys"
+        ? unknownFields(issue.keys, Object.keys(shape))
+        : undefined,
   });
 }

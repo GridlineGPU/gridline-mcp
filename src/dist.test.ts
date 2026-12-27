@@ -106,7 +106,8 @@ describe("published package shape", () => {
     const rows = readme.split("\n").filter((line) => /^\| `[a-z_]+` \| (yes|no) \|/.test(line));
     expect(readme).toContain(`| \`${LOGIN_TOOL_NAME}\` | no |`);
     expect(rows).toHaveLength(LOCAL_TOOLS.length + 1);
-    expect(readme).toContain("confirm_spend: true");
+    expect(readme).toContain("To start work, set `confirm_spend` to true.");
+    expect(readme).toContain("Set `overwrite` to true to replace a regular file.");
     expect(readme).toContain("GRIDLINE_TOKEN");
     expect(readme).not.toMatch(/\$\s?\d/);
   });

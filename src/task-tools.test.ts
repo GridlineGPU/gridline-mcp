@@ -208,6 +208,136 @@ const SERVERS: [
 ];
 
 describe.each(SERVERS)("unknown inputs on the %s server", (_, open) => {
+  test("list accepted fields without echoing misspellings or metadata names", async () => {
+    let requests = 0;
+    const server = await open(async () => {
+      requests++;
+      return Response.json({});
+    }, "glk_test_tasks");
+    const wrong = await server.call("create_fine_tune", {
+      model: FX.student,
+      training_file: FX.ids.file,
+      n_epoch: 4,
+    });
+    expect(wrong).toContain(REDACTED);
+    expect(wrong).not.toContain("n_epoch");
+    const schema = server.tools.find((tool) => tool.name === "create_fine_tune")?.inputSchema as {
+      properties: Record<string, unknown>;
+    };
+    expect(wrong).toContain(`Supported fields are ${Object.keys(schema.properties).join(", ")}.`);
+    const nested = await server.call(
+      "task_create",
+      createArgs({
+        data: { dataset: { id: "tickets", [FX.secret]: 1 } },
+      }),
+    );
+    expect(nested).toContain("Supported fields are id, version. at data.dataset");
+    expect(nested.includes(FX.secret)).toBe(false);
+    for (const [path, spec] of [
+      ["spec.output", { ...FX.spec, output: { ...FX.spec.output, [FX.secret]: 1 } }],
+      ["spec.examples", { ...FX.spec, examples: [{ [FX.secret]: "unknown" }] }],
+    ] as const) {
+      const result = await server.call("task_create", createArgs({ spec }));
+      expect(result).toContain(` at ${path}`);
+      expect(result.includes(FX.secret)).toBe(false);
+    }
+    const improve = await server.call("task_improve", {
+      task_id: TASK,
+      data: { prompts_file: FX.ids.file, [FX.secret]: 1 },
+    });
+    expect(improve).toContain("The only supported field is dataset.");
+    expect(improve.includes(FX.secret)).toBe(false);
+    expect(improve).not.toContain("Supported fields are prompts_file");
+    expect(requests).toBe(0);
+  });
+
+  test("metadata errors omit input keys and still advertise string values", async () => {
+    let requests = 0;
+    const server = await open(async () => {
+      requests++;
+      return Response.json({});
+    }, "glk_test_tasks");
+    const tool = server.tools.find((entry) => entry.name === "create_batch");
+    const schema = tool?.inputSchema as { properties: { metadata: unknown } };
+    expect(schema.properties.metadata).toMatchObject({ additionalProperties: { type: "string" } });
+    for (const bad of [1, [1], { text: FX.secret }]) {
+      const message = await server.call("create_batch", {
+        input_file_id: FX.ids.file,
+        metadata: { [FX.secret]: bad },
+      });
+      expect(message.includes(FX.secret)).toBe(false);
+      expect(message).toContain("Metadata values must be strings.");
+    }
+    expect(requests).toBe(0);
+  });
+
+  test("over-budget task quotes show the amount and warning without a start", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = await open(async (url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const quote = String(url).endsWith("/improve") ? IMPROVE_QUOTE : CREATE_QUOTE;
+      return Response.json({
+        ...quote,
+        version: { ...QUOTE, within_cap: false, max_total_usd: "5.000001" },
+      });
+    }, "glk_test_tasks");
+    for (const [name, args] of [
+      ["task_create", createArgs({ dry_run: true, confirm_spend: false })],
+      ["task_improve", { task_id: TASK, ...FX.improve_body }],
+    ] as const) {
+      const reply = JSON.parse(await server.call(name, args));
+      expect(reply.version?.max_total_usd).toBe("5.000001");
+      expect(reply.version.within_cap).toBe(false);
+      expect(reply.spend_cap_warning).toBe(
+        "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.",
+      );
+    }
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ dry_run: true, spend_cap_usd: 5 });
+    expect(bodies[1]).toEqual({ ...FX.improve_body, dry_run: true });
+  });
+
+  test("nullable metadata in task_create reaches the dry run", async () => {
+    let body: unknown;
+    const server = await open(async (_url, init) => {
+      body = JSON.parse(String(init?.body));
+      return Response.json(CREATE_QUOTE);
+    }, "glk_test_tasks");
+    const reply = await server.call("task_create", createArgs({ metadata: null, dry_run: true }));
+    expect(body).toMatchObject({ metadata: null, dry_run: true });
+    expect(JSON.parse(reply).object).toBe("task.dry_run");
+  });
+
+  test("only batch serving is offered and unsupported updates stay local", async () => {
+    let requests = 0;
+    const server = await open(async () => {
+      requests++;
+      return Response.json(FX.task);
+    }, "glk_test_tasks");
+    const schema = server.tools.find((tool) => tool.name === "task_update")?.inputSchema as {
+      properties: { serving: { enum?: string[]; const?: string } };
+    };
+    const serving = schema.properties.serving;
+    expect(serving.enum ?? [serving.const]).toEqual(["batch"]);
+    for (const value of ["exported", "near_line"]) {
+      await server.call("task_update", { task_id: TASK, serving: value });
+    }
+    expect(requests).toBe(0);
+    await server.call("task_update", { task_id: TASK, serving: "batch" });
+    expect(requests).toBe(1);
+  });
+
+  test("the capacity option identifies the test-account restriction", async () => {
+    const server = await open(async () => Response.json({}), "glk_test_tasks");
+    const schema = server.tools.find((tool) => tool.name === "create_distillation")
+      ?.inputSchema as {
+      properties: { capacity_wait_hours: { description?: string } };
+    };
+    expect(schema.properties.capacity_wait_hours.description).toContain(
+      "only Gridline test accounts",
+    );
+  });
+
   test("names a misplaced field without repeating its value or a credential used as a key", async () => {
     let requests = 0;
     const server = await open(async () => {
@@ -356,7 +486,8 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
       if (!text.startsWith("{")) return add(text);
       const body = JSON.parse(text);
       const shown = body.latest_version ?? body;
-      const sentence = body.error?.message ?? shown.action ?? shown.diagnostic;
+      const sentence =
+        body.error?.message ?? body.spend_cap_warning ?? shown.action ?? shown.diagnostic;
       if (sentence !== undefined) add(sentence);
     };
     const describe = (schema: unknown): void => {
@@ -1132,7 +1263,7 @@ describe("a quote is bound to its request", () => {
     );
   });
 
-  test("a quote without a valid cost ceiling, or over the cap, is refused", async () => {
+  test("refuses an invalid ceiling or mismatched job and keeps a valid over-cap quote", async () => {
     const { max_total_usd: _drop, ...noCeiling } = QUOTE;
     const bad = [1.25, "-1.000000", "NaN", "Infinity", "1e3", "", "1.2345678", "9".repeat(400)];
     for (const version of [noCeiling, ...bad.map((max_total_usd) => ({ ...QUOTE, max_total_usd }))])
@@ -1151,16 +1282,38 @@ describe("a quote is bound to its request", () => {
       ...CREATE_QUOTE,
       version: { ...QUOTE, max_total_usd: "5.000001" },
     });
-    expect(overCap.error?.message).toContain("is over your spend_cap_usd (version.max_total_usd)");
     const outside = await improve({ ...IMPROVE_QUOTE, version: { ...QUOTE, within_cap: false } });
-    expect(outside.error?.message).toContain("is over your spend_cap_usd (version.max_total_usd)");
-    for (const { error } of [overCap, outside]) {
-      expect(error?.message).toContain("Raise spend_cap_usd to at least version.max_total_usd");
-      expect(error?.message).not.toContain("again with the same inputs");
+    for (const { result, calls, error } of [overCap, outside]) {
+      expect(error).toBeNull();
+      expect(parse(result).spend_cap_warning).toContain("No job started.");
+      expect(calls).toHaveLength(1);
     }
-    expect(
-      (await create({ ...CREATE_QUOTE, version: { ...QUOTE, max_total_usd: "5.000000" } })).error,
-    ).toBeNull();
+    expect(parse(overCap.result).version.max_total_usd).toBe("5.000001");
+    expect(parse(outside.result).version.within_cap).toBe(false);
+    const mismatch = await improve({
+      ...IMPROVE_QUOTE,
+      task: "other",
+      version: { ...QUOTE, within_cap: false },
+    });
+    expect(mismatch.error?.message).toContain("is for a different task");
+    const exact = await create({
+      ...CREATE_QUOTE,
+      version: { ...QUOTE, max_total_usd: "5.000000" },
+    });
+    expect(exact.error).toBeNull();
+    expect(parse(exact.result).spend_cap_warning).toBeUndefined();
+    const version = { ...QUOTE, max_total_usd: "5.000000" };
+    for (const [call, quote] of [
+      [create, { ...CREATE_QUOTE, version }],
+      [improve, { ...IMPROVE_QUOTE, version }],
+    ] as const) {
+      const near = await call(quote, { spend_cap_usd: 4.9999999999995 });
+      expect(near.error).toBeNull();
+      expect(parse(near.result).spend_cap_warning).toBeUndefined();
+      const below = await call(quote, { spend_cap_usd: 4.999999999998 });
+      expect(below.error).toBeNull();
+      expect(parse(below.result).spend_cap_warning).toContain("exceeds spend_cap_usd");
+    }
   });
 
   test("a started job never passes as a quote, and its job is named so it can be cancelled", async () => {

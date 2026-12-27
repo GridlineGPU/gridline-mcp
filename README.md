@@ -132,13 +132,11 @@ after a minute to replace a code. `verify_email` is for existing keys. A new acc
 
 ## Spending credit: `confirm_spend`
 
-Six tools spend credit: `create_fine_tune`, `compare_fine_tune`, `create_eval_run`,
-`create_distillation` and `task_create` (unless `dry_run` is true), and `create_batch`. Each refuses, and sends nothing, unless
-the call carries `confirm_spend: true`; `task_create` also needs `spend_cap_usd`. An agent has to
-read the quote or the price first, so it cannot spend by accident; tell your agent to report the cost
-before it confirms. Every other tool is free. Fine-tunes
-are charged per training token and batches per input and output token, each with its minimum: see
-<https://gridlinegpu.com/pricing>.
+Ask your agent to show you the quote or price before you approve a charge.
+For `create_fine_tune`, `compare_fine_tune`, `create_eval_run`, `create_distillation` and
+`task_create`, set `dry_run` to true to get a quote. To start work, set `confirm_spend` to true.
+A task also needs `spend_cap_usd`. Creating a batch also requires confirmation.
+Check rates and minimums at <https://gridlinegpu.com/pricing>.
 
 ### When a paid start fails
 
@@ -167,7 +165,7 @@ Each of these tools sends its start once, with one `Idempotency-Key`: the one yo
 | `list_batches` | no | Your batches, newest first. |
 | `get_batch` | no | A batch's status, counts and output file ids. |
 | `cancel_batch` | no | Cancel a batch. |
-| `download_results` | no | Save a batch's output or error file to a local path. |
+| `download_results` | no | Save a batch's output or error file to a local path. By default, the download stops if the path already exists. Set `overwrite` to true to replace a regular file. |
 | `create_eval` | no | Define an eval: its item schema and graders. |
 | `create_eval_run` | yes | Run an eval, or quote it with `dry_run`. |
 | `list_eval_runs` | no | An eval's runs, newest first. |
