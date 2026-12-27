@@ -19,6 +19,7 @@ import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
 import { saveDownload } from "./download.ts";
 import { COMPARE_TOOLS } from "./loop-tools.ts";
 import { REMOTE_TOOLS } from "./remote-tools.ts";
+import { TASK_CREATE_TOOL } from "./task-tools.ts";
 import {
   callTool,
   needsConfirm,
@@ -68,6 +69,23 @@ describe("tool limits and spend guidance", () => {
       expect(run?.description).toContain("up to 500 valid rows from the first 10,000 lines");
       expect(run?.description).toContain("The skipped counts exclude rows the scan never reached.");
     }
+  });
+
+  test("a distillation cap below the full price means fewer rows, in task_create's words", () => {
+    const words =
+      "If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.";
+    for (const { description } of [tool("create_distillation"), TASK_CREATE_TOOL])
+      expect(description).toContain(words);
+    expect(tool("create_distillation").inputSchema.spend_cap_usd).toHaveProperty(
+      "description",
+      "If this is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
+    );
+  });
+
+  test("the batch tool says a 72h batch waits for credit before it is refused", () => {
+    expect(tool("create_batch").description).toContain(
+      'A batch whose upper bound your credit cannot cover is refused before it runs. A "72h" batch first waits up to 48 hours for a top-up.',
+    );
   });
 
   test("the comparison tool describes its actual default and ceiling", () => {
