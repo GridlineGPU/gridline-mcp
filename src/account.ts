@@ -207,6 +207,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       },
       readOnly: false,
       run: guarded(async (args) => {
+        const expected = await fileVersion(options.tokenFile);
         if (options.session.token !== null)
           return { status: "already_logged_in", token_source: options.session.source };
         const current = await terms();
@@ -243,7 +244,6 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             message: `${codeHelp(await sender())} Call signup again with the same email, accept_terms true and code.`,
           };
         }
-        const expected = await fileVersion(options.tokenFile);
         const answer = await call(
           "POST",
           "/api/agent/signup/verify",
@@ -293,6 +293,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       },
       readOnly: false,
       run: guarded(async (args) => {
+        const expected = await fileVersion(options.tokenFile);
         await checkTokenFile(options.tokenFile);
         if (typeof args.code !== "string") {
           const sent = await call("POST", "/api/agent/login", { email: args.email }, false);
@@ -305,7 +306,6 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             message: `${codeHelp(await sender())} Then call email_login with the email and the code.`,
           };
         }
-        const expected = await fileVersion(options.tokenFile);
         const answer = await call(
           "POST",
           "/api/agent/login/verify",
