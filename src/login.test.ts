@@ -256,7 +256,7 @@ describe("token file", () => {
     expect((await readTokenFile(file)) === null).toBe(true);
     await expect(checkTokenFile(file)).rejects.toMatchObject({
       code: "token_file_busy",
-      message: expect.stringContaining("GRIDLINE_API_TOKEN_FILE"),
+      message: expect.stringContaining(`delete the folder ${lock} and log in again`),
     });
     expect(readFileSync(join(lock, "previous"), "utf8")).toBe("2020-01-01T00:00:00Z");
     expect(readFileSync(file, "utf8").trim() === OLD_KEY).toBe(true);
@@ -488,6 +488,26 @@ describe("a key the API refuses", () => {
         { authUrl, apiUrl: config.baseUrl },
       );
       expect(await login.login({})).toMatchObject({ status: "waiting_for_approval" });
+    }
+  });
+
+  test("a pending browser login leaves a newly saved key alone even with force", async () => {
+    for (const force of [false, true]) {
+      const approval = Promise.withResolvers<void>();
+      const fake = fakeAuth({ approval: approval.promise });
+      const session: Session = { token: null, source: null };
+      const { login, tokenFile } = controller(fake, session);
+      await login.login({ force });
+      await writeTokenFile(tokenFile, OLD_KEY, "2099-01-01T00:00:00Z");
+      session.token = OLD_KEY;
+      session.source = "login";
+      approval.resolve();
+      expect(await login.login({})).toMatchObject({
+        status: "failed",
+        error: { code: "token_file_changed" },
+      });
+      expect(await readTokenFile(tokenFile)).toBe(OLD_KEY);
+      expect(readFileSync(`${tokenFile}.expires`, "utf8").trim()).toBe("2099-01-01T00:00:00Z");
     }
   });
 

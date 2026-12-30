@@ -11,6 +11,7 @@ export type GridlineConfig = Readonly<{
   token: string | null | (() => string | null);
   baseUrl: string;
   fetch: FetchLike;
+  startDeadlineMs?: number;
   userAgent?: string;
   notLoggedInMessage?: string;
   invalidKeyMessage?: string;
@@ -90,6 +91,7 @@ export type PostOptions = Readonly<{
 }>;
 
 export type GridlineClient = Readonly<{
+  startDeadlineMs?: number;
   get(path: string, query?: Record<string, string | number | undefined>): Promise<unknown>;
   post(path: string, body?: unknown, options?: PostOptions): Promise<unknown>;
   postForm(path: string, form: FormData): Promise<unknown>;
@@ -172,6 +174,7 @@ export function createClient(config: GridlineConfig): GridlineClient {
   }
 
   return Object.freeze({
+    startDeadlineMs: config.startDeadlineMs,
     notLoggedInMessage: config.notLoggedInMessage,
     invalidKeyMessage: config.invalidKeyMessage,
     async get(path, query) {

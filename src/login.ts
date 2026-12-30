@@ -25,7 +25,7 @@ async function waitForUpdate(path: string, attempt: number): Promise<void> {
   if (attempt >= 50)
     throw new LoginError(
       "token_file_busy",
-      `A login or sign-out may still be changing ${path}. Wait for it to finish. If the file stays locked, set ${TOKEN_FILE_ENV} to a different path and restart the server.`,
+      `A login or sign-out may still be changing ${path}. Wait for it to finish. If no login is running, delete the folder ${lockPath(path)} and log in again.`,
     );
   await delay(10);
 }
@@ -222,17 +222,37 @@ export async function keyFileLeft(path: string, key: string): Promise<string | n
     : `${left}, or this server may load the key again.`;
 }
 
+async function fileVersion(path: string): Promise<string | null> {
+  try {
+    const info = await lstat(path, { bigint: true });
+    return `${info.dev}:${info.ino}:${info.ctimeNs}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return null;
+  }
+}
+
 export async function writeTokenFile(
   path: string,
   token: string,
   expiresAt: string,
   force = false,
   replaces: string | null = null,
+  expected?: string | null,
 ): Promise<void> {
   const folder = dirname(path);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await changingFiles(path, async (lock) => {
     if (!validExpiry(expiresAt)) throw new Error("invalid_expiry");
+    const held = force ? null : await savedText(path, "key");
+    if (
+      (replaces !== null && held !== null && held !== replaces) ||
+      (expected !== undefined && (await fileVersion(path)) !== expected)
+    )
+      throw new LoginError(
+        "token_file_changed",
+        `${path} changed during login, so it was left alone and the new key was not saved. Restart the server to use what the file holds, or call login with force: true to replace it.`,
+      );
     const staging = join(folder, `.${basename(path)}.login-${process.pid}`);
     const expires = `${path}.expires`;
     const backup = join(lock, "previous");
@@ -267,12 +287,6 @@ export async function writeTokenFile(
       try {
         const existing = await lstat(path).catch(() => null);
         if (existing !== null && !existing.isFile()) throw leftAlone(path, "is not a regular file");
-        const held = force ? null : await savedText(path, "key");
-        if (replaces !== null && held !== null && held !== replaces)
-          throw new LoginError(
-            "token_file_changed",
-            `${path} no longer holds the key this login was replacing, so it was left alone and the new key was not saved. Restart the server to use what the file holds, or call login with force: true to replace it.`,
-          );
         await install(staging, path, force ? existing !== null : held !== null);
       } catch (error) {
         if ((await savedText(expires, "expiry").catch(() => null)) === expiresAt) {
@@ -313,6 +327,7 @@ export type LoginOptions = Readonly<{
 }>;
 
 type Pending = {
+  expected: string | null;
   replaces: string | null;
   verificationUrl: string;
   userCode: string;
@@ -428,6 +443,7 @@ export function createLogin(options: LoginOptions): LoginController {
     deadline: number,
     replaces: string | null,
     force: boolean,
+    expected: string | null,
   ): Promise<Pending["outcome"]> {
     let wait = interval * 1000;
     let pause = wait;
@@ -553,6 +569,7 @@ export function createLogin(options: LoginOptions): LoginController {
           record!.expires_at as string,
           force,
           replaces,
+          expected,
         );
       } catch (error) {
         await request(
@@ -600,7 +617,14 @@ export function createLogin(options: LoginOptions): LoginController {
 
   return Object.freeze({
     async login(args: { force?: boolean; wait_seconds?: number }) {
-      const key = args.force === true ? null : options.session.token;
+      const stateAtStart = pending;
+      const changed =
+        options.session.token !== null &&
+        stateAtStart !== null &&
+        !stateAtStart.outcome?.ok &&
+        (stateAtStart.outcome?.code === "token_file_changed" ||
+          (await fileVersion(options.tokenFile).catch(() => undefined)) !== stateAtStart.expected);
+      const key = args.force === true || changed ? null : options.session.token;
       let replaces = key !== null && pending?.replaces === key ? key : null;
       let unchecked: string | null = null;
       if (key !== null && replaces === null && sameSite) {
@@ -620,8 +644,7 @@ export function createLogin(options: LoginOptions): LoginController {
           unchecked = `Kept the current key, but could not check that it still works: ${status === 0 ? `could not reach ${apiOrigin}` : `${apiOrigin} answered HTTP ${status}`}. Try again later, or pass force: true to approve a new API key.`;
       }
       if (
-        options.session.token !== null &&
-        args.force !== true &&
+        key !== null &&
         replaces === null &&
         (unchecked !== null || pending?.outcome?.ok !== true)
       )
@@ -643,8 +666,10 @@ export function createLogin(options: LoginOptions): LoginController {
       }
 
       const force = args.force === true;
+      let expected: string | null;
       let started: { status: number; json: Record<string, unknown> };
       try {
+        expected = await fileVersion(options.tokenFile);
         if (!force) await checkTokenFile(options.tokenFile);
         started = await request("POST", "/device", {
           client_name: CLIENT_NAME,
@@ -698,6 +723,7 @@ export function createLogin(options: LoginOptions): LoginController {
         };
       const expiresAt = now() + Math.min(expires_in, 600) * 1000;
       const state: Pending = {
+        expected,
         replaces,
         verificationUrl: approvalUrl.toString(),
         userCode: user_code,
@@ -705,7 +731,7 @@ export function createLogin(options: LoginOptions): LoginController {
         outcome: null,
         done: Promise.resolve(),
       };
-      state.done = finish(device_code, interval, expiresAt, replaces, force)
+      state.done = finish(device_code, interval, expiresAt, replaces, force, expected)
         .catch((error: unknown) => ({
           ok: false as const,
           code: error instanceof LoginError ? error.code : "login_failed",
