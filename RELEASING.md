@@ -21,6 +21,6 @@ Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/r
    ```
 
    Replace `0.1.9` with the version you bumped to. The tag **must** match `package.json` / `server.json` / `src/version.ts` or the workflow fails before publishing.
-3. Watch the **Release** workflow. It runs tests, builds, `npm publish --access public --provenance`, then `mcp-publisher publish`.
+3. Watch the **Release** workflow. It runs tests, builds, `npm publish --access public --provenance`, then `mcp-publisher publish` if the repository variable `PUBLISH_MCP_REGISTRY` is `true`. Without it, the registry keeps its current version.
 
 Do not run `npm publish` or `mcp-publisher` locally for a normal release; the tag is the release switch.
