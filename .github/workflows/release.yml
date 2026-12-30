@@ -1,4 +1,5 @@
-# Publish @gridlinegpu/mcp to npm and io.github.GridlineGPU/mcp to the Official MCP Registry.
+# Publish @gridlinegpu/mcp to npm, and io.github.GridlineGPU/mcp to the Official MCP Registry
+# when the repository variable PUBLISH_MCP_REGISTRY is true.
 # Trigger: push a version tag (v0.1.9). See RELEASING.md.
 name: Release
 
@@ -74,9 +75,11 @@ jobs:
         run: npm publish --access public --provenance
 
       - name: Install cosign
+        if: vars.PUBLISH_MCP_REGISTRY == 'true'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       - name: Download and verify mcp-publisher
+        if: vars.PUBLISH_MCP_REGISTRY == 'true'
         run: |
           set -euo pipefail
           os="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -95,10 +98,13 @@ jobs:
           rm -f "$archive" "$archive.sigstore.json"
 
       - name: Wait until npm serves this version
+        if: vars.PUBLISH_MCP_REGISTRY == 'true'
         run: ./mcp-publisher wait-for-npm --timeout=10m server.json
 
       - name: Authenticate to MCP Registry (GitHub OIDC)
+        if: vars.PUBLISH_MCP_REGISTRY == 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish server to MCP Registry
+        if: vars.PUBLISH_MCP_REGISTRY == 'true'
         run: ./mcp-publisher publish

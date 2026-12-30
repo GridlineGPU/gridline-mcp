@@ -32,6 +32,7 @@ describe("MCP server over the protocol", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(LOCAL_TOOLS.map((t) => t.name).sort());
     for (const t of tools) {
       expect(t.inputSchema.type).toBe("object");
+      expect(t.inputSchema.additionalProperties).toBe(false);
       const spends = LOCAL_TOOLS.find((x) => x.name === t.name)?.spends === true;
       expect(Object.keys(t.inputSchema.properties ?? {}).includes("confirm_spend")).toBe(spends);
     }
@@ -47,6 +48,7 @@ describe("MCP server over the protocol", () => {
     const { tools } = await client.listTools();
     await client.close();
     const hinted = tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name);
+    expect(hinted).toContain("download_results");
     for (const t of LOCAL_TOOLS.filter((tool) => tool.spends)) expect(hinted).toContain(t.name);
     for (const name of ["list_models", "upload_file", "get_batch"])
       expect(hinted).not.toContain(name);
@@ -70,6 +72,7 @@ describe("MCP server over the protocol", () => {
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
     const { tools } = await client.listTools();
     await client.close();
+    for (const t of tools) expect(t.inputSchema.additionalProperties).toBe(false);
     expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(
       ["revoke_key"],
     );
@@ -116,6 +119,71 @@ describe("MCP server over the protocol", () => {
     });
     expect(result.isError).toBe(true);
     expect(requests).toBe(0);
+    await client.close();
+  });
+
+  test("an unsupported dry run cannot become a paid batch", async () => {
+    let requests = 0;
+    const { client } = await connected(async () => {
+      requests += 1;
+      return Response.json({ id: "batch_1" });
+    });
+    const args = { input_file_id: "file-1", confirm_spend: true };
+    const refused = await client.callTool({
+      name: "create_batch",
+      arguments: { ...args, dry_run: true },
+    });
+    expect(requests).toBe(0);
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toEqual([{ type: "text", text: expect.stringContaining("dry_run") }]);
+    const accepted = await client.callTool({ name: "create_batch", arguments: args });
+    expect(accepted.isError).toBeFalsy();
+    expect(requests).toBe(1);
+    await client.close();
+  });
+
+  test("a fine-tune plan keeps its price ceiling through the quote and the confirmed start", async () => {
+    const sent: unknown[] = [];
+    const { client } = await connected(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      sent.push(body);
+      return Response.json(
+        body.dry_run
+          ? { object: "fine_tuning.job.quote" }
+          : { id: "ftjob-1", object: "fine_tuning.job" },
+      );
+    });
+    const name = "create_fine_tune";
+    const plan = { model: "m", training_file: "file-1", max_charge_usd: "0.123456" };
+    expect((await client.callTool({ name, arguments: plan })).isError).toBe(true);
+    expect(sent).toEqual([]);
+    for (const flag of [{ dry_run: true }, { confirm_spend: true }]) {
+      const result = await client.callTool({ name, arguments: { ...plan, ...flag } });
+      expect(result.isError).toBeFalsy();
+    }
+    expect(sent).toEqual([{ ...plan, dry_run: true }, plan]);
+    await client.close();
+  });
+
+  test("the documented empty integrations pass through, unsupported integrations stop locally", async () => {
+    const sent: unknown[] = [];
+    const { client } = await connected(async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({});
+    });
+    const name = "create_fine_tune";
+    const job = { model: "m", training_file: "file-1" };
+    const refused = await client.callTool({
+      name,
+      arguments: { ...job, integrations: [{}], confirm_spend: true },
+    });
+    expect(refused.isError).toBe(true);
+    expect(sent).toEqual([]);
+    for (const integrations of [null, []]) {
+      const args = { ...job, integrations, dry_run: true };
+      expect((await client.callTool({ name, arguments: args })).isError).toBeFalsy();
+      expect(sent.at(-1)).toEqual(args);
+    }
     await client.close();
   });
 

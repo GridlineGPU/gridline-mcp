@@ -12,7 +12,7 @@ import {
 } from "./remote.ts";
 import { REMOTE_OMITTED_TOOLS, REMOTE_TOOLS, REMOTE_UPLOAD_BYTES } from "./remote-tools.ts";
 import { TASK_TOOLS } from "./task-tools.ts";
-import { TOOLS } from "./tools.ts";
+import { LIST_TOOLS, TOOLS } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
 const KEY = "gla_remote_test_0123456789abcdefghijklmnopqrstuvwxyz0123";
@@ -116,7 +116,8 @@ describe("remote MCP handshake", () => {
     }>;
     expect(tools.map((t) => t.name)).toEqual(REMOTE_TOOLS.map((t) => t.name));
     expect(tools.map((t) => t.name).sort()).toEqual(
-      TOOLS.map((t) => t.name)
+      [...TOOLS, ...LIST_TOOLS]
+        .map((t) => t.name)
         .filter((n) => !REMOTE_OMITTED_TOOLS.includes(n))
         .sort(),
     );
@@ -212,6 +213,54 @@ describe("remote MCP tool calls", () => {
     const raw = await response.text();
     expect(raw).not.toContain(KEY);
     expect(raw).toContain("invalid_api_key");
+  });
+
+  test("unknown fields stop a paid call before the hosted server contacts the API", async () => {
+    const { handle, seen } = handler(() => Response.json({ id: "ftjob-1" }));
+    const auth = { authorization: `Bearer ${KEY}` };
+    const training = { model: "m", training_file: "file-1", confirm_spend: true };
+    for (const [name, field, args] of [
+      ["create_batch", "dry_run", { input_file_id: "file-1", confirm_spend: true, dry_run: true }],
+      ["create_fine_tune", "spend_cap_usd", { ...training, spend_cap_usd: 1 }],
+      ["create_fine_tune", "n_epochs", { ...training, n_epochs: 3 }],
+    ] as const) {
+      const body = await result(await handle(rpc(call(name, args), auth)));
+      expect(seen).toEqual([]);
+      expect(body.result?.isError).toBe(true);
+      expect(body.result?.content?.[0]?.text).toContain(field);
+    }
+    const valid = {
+      ...training,
+      max_charge_usd: "0.123456",
+      hyperparameters: { n_epochs: 3 },
+      metadata: { run: "a" },
+    };
+    const body = await result(await handle(rpc(call("create_fine_tune", valid), auth)));
+    expect(body.result?.isError).toBeFalsy();
+    expect(seen).toHaveLength(1);
+    expect(JSON.parse(String(seen[0]?.body))).toMatchObject({
+      max_charge_usd: valid.max_charge_usd,
+      hyperparameters: valid.hyperparameters,
+      metadata: valid.metadata,
+    });
+  });
+
+  test("distillation forwards the requested capacity wait only within the documented range", async () => {
+    const { handle, seen } = handler(() => Response.json({}));
+    const auth = { authorization: `Bearer ${KEY}` };
+    const job = { teacher: "t", student: "s", prompts_file: "file-1" };
+    for (const capacity_wait_hours of [0, 1.5, 73, "2"]) {
+      const args = { ...job, capacity_wait_hours, confirm_spend: true };
+      const answer = await result(await handle(rpc(call("create_distillation", args), auth)));
+      expect(answer.result?.isError).toBe(true);
+    }
+    expect(seen).toEqual([]);
+    for (const capacity_wait_hours of [null, 1, 72]) {
+      const args = { ...job, capacity_wait_hours, dry_run: true };
+      const answer = await result(await handle(rpc(call("create_distillation", args), auth)));
+      expect(answer.result?.isError).toBeFalsy();
+      expect(JSON.parse(String(seen.at(-1)?.body))).toEqual(args);
+    }
   });
 
   test("the spend guard and dry_run quotes are the stdio server's", async () => {

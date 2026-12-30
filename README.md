@@ -107,6 +107,14 @@ The server finds its API key in this order:
    `routing:write`, the same as a dashboard key) to the file above, mode 0600. The key is never
    printed or returned to the agent. You can list and revoke keys in the dashboard.
 
+If a saved key stops working, `login` finds out with one request to the API and asks for a new
+approval. It can't replace a key set in `GRIDLINE_TOKEN`: remove or change that setting, then restart
+the server.
+
+`login`, `signup` and `email_login` replace the key file only if it holds a Gridline key. If
+something else is at that path, such as notes, an empty file, a folder or a link, they leave it alone
+and say how to choose another path. Starting a login with `force: true` replaces any regular file.
+
 No account yet? Call `signup` with `accept_terms` false to show the terms and privacy policy.
 After consent, call it with `email` and `accept_terms` true to send a 6-digit code. Within one
 hour call `signup` again with the same email, `accept_terms` true and the emailed `code` as a
@@ -124,13 +132,22 @@ after a minute to replace a code. `verify_email` is for existing keys. A new acc
 
 ## Spending credit: `confirm_spend`
 
-Six tools spend credit: `create_fine_tune`, `compare_fine_tune`, `create_eval_run`,
-`create_distillation` and `task_create` (unless `dry_run` is true), and `create_batch`. Each refuses, and sends nothing, unless
-the call carries `confirm_spend: true`; `task_create` also needs `spend_cap_usd`. An agent has to
-read the quote or the price first, so it cannot spend by accident; tell your agent to report the cost
-before it confirms. Every other tool is free. Fine-tunes
-are charged per training token and batches per input and output token, each with its minimum: see
-<https://gridlinegpu.com/pricing>.
+Ask your agent to show you the quote or price before you approve a charge.
+For `create_fine_tune`, `compare_fine_tune`, `create_eval_run`, `create_distillation` and
+`task_create`, set `dry_run` to true to get a quote. To start work, set `confirm_spend` to true.
+A task also needs `spend_cap_usd`. Creating a batch also requires confirmation.
+Check rates and minimums at <https://gridlinegpu.com/pricing>.
+
+### When a paid start fails
+
+Each of these tools sends its start once, with one `Idempotency-Key`: the one you pass as
+`idempotency_key`, or a new one. It does not follow a redirect.
+
+- If the answer was lost, timed out, was incomplete, or was a redirect or an HTTP 5xx, the job may
+  have started. The error says so, names the key and says which tool to check. A second start can be
+  a second bill, so check before you send it again, even with the same key.
+- If the server refused the request (HTTP 4xx), that request started nothing you pay for. A refused
+  eval run or comparison can still appear in your list as failed.
 
 ## Tools
 
@@ -145,11 +162,13 @@ are charged per training token and batches per input and output token, each with
 | `list_fine_tune_events` | no | A job's progress and loss. |
 | `cancel_fine_tune` | no | Cancel a fine-tuning job. |
 | `create_batch` | yes | Run a batch on a base model or your `ft:` model. |
+| `list_batches` | no | Your batches, newest first. |
 | `get_batch` | no | A batch's status, counts and output file ids. |
 | `cancel_batch` | no | Cancel a batch. |
-| `download_results` | no | Save a batch's output or error file to a local path. |
+| `download_results` | no | Save a batch's output or error file to a local path. By default, the download stops if the path already exists. Set `overwrite` to true to replace a regular file. |
 | `create_eval` | no | Define an eval: its item schema and graders. |
 | `create_eval_run` | yes | Run an eval, or quote it with `dry_run`. |
+| `list_eval_runs` | no | An eval's runs, newest first. |
 | `get_eval_run` | no | A run's status and per-grader results. |
 | `list_output_items` | no | A run's graded rows. |
 | `create_distillation` | yes | Run a one-call distillation job (teacher, student, prompt baking with `student_system`), or quote it with `dry_run`. |

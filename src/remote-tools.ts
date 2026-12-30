@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GridlineApiError } from "./client.ts";
-import { TOOLS, type ToolDef } from "./tools.ts";
+import { LIST_TOOLS, TOOLS, type ToolDef } from "./tools.ts";
 
 export const REMOTE_UPLOAD_BYTES = 4 * 1_048_576;
 const FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -80,7 +80,7 @@ const VARIANTS: Readonly<Record<string, (tool: ToolDef) => ToolDef>> = {
 };
 
 export const REMOTE_TOOLS: readonly ToolDef[] = Object.freeze(
-  TOOLS.filter((tool) => !REMOTE_OMITTED_TOOLS.includes(tool.name)).map((tool) =>
-    Object.freeze(VARIANTS[tool.name]?.(tool) ?? tool),
-  ),
+  TOOLS.filter((tool) => !REMOTE_OMITTED_TOOLS.includes(tool.name))
+    .map((tool) => Object.freeze(VARIANTS[tool.name]?.(tool) ?? tool))
+    .concat(LIST_TOOLS),
 );

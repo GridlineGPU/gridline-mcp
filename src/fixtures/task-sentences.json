@@ -1,0 +1,302 @@
+{
+  "both": {
+    "Create a task": [],
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
+      "create_distillation"
+    ],
+    "The task: {\"instruction\", \"output\": {\"type\": \"label\" | \"json\" | \"text\", ...}}.": [],
+    "A model id. When the server needs one and it is missing, it refuses with param teacher.": [],
+    "A model id.": [],
+    "data is {\"prompts_file\": \"file-...\"} or {\"dataset\": {\"id\", \"version\"}}.": [],
+    "Must be true unless dry_run is true.": [],
+    "Idempotency-Key to send with a paid start: 1 to 128 characters, letters, digits and - _ . : ~ + / =. Leave it out to send a new one. If the answer is lost, check for what may have started before you send it again, even with the same key.": [],
+    "This request started no billed version.": [],
+    "Gridline answered with a redirect (HTTP <status>), which was not followed. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
+      "task_list"
+    ],
+    "Invalid response shape. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
+      "task_list"
+    ],
+    "List tasks": [],
+    "One page of your tasks, newest first. Free.": [],
+    "Task id (task-...).": [],
+    "Get a task": [],
+    "A task with its live version and latest version. Free. Reading this task may apply a pending promotion: when no version is live, a finished version becomes live if it was compared with the base model and is not worse, or a finished version that scores at least as well as the live one on your labelled rows, and is not shown to be worse, replaces it.": [],
+    "Update a task": [],
+    "Rename a task, set its metadata (null clears it) or its serving. The server offers batch serving only today. Free.": [],
+    "Delete a task": [],
+    "Delete a task and its versions. The server refuses while a version is still running (invalid_state). Free; not undoable. Reading this task may apply a pending promotion: when no version is live, a finished version becomes live if it was compared with the base model and is not worse, or a finished version that scores at least as well as the live one on your labelled rows, and is not shown to be worse, replaces it.": [],
+    "List a task's versions": [],
+    "One page of a task's versions, newest first. Free. Reading this task may apply a pending promotion: when no version is live, a finished version becomes live if it was compared with the base model and is not worse, or a finished version that scores at least as well as the live one on your labelled rows, and is not shown to be worse, replaces it.": [],
+    "Get a task version": [],
+    "One version of a task, returned intact for every status. A version waiting for you adds state and action; a failed, cancelled or unknown one adds state and diagnostic naming the job. Free. Reading this task may apply a pending promotion: when no version is live, a finished version becomes live if it was compared with the base model and is not worse, or a finished version that scores at least as well as the live one on your labelled rows, and is not shown to be worse, replaces it.": [],
+    "Quote an improvement of a task": [],
+    "Quote the next version of a task: what a distillation job on the task's spec, teacher, student and options (options here override), on data (a dataset) or the task's newest input, would cost and score on its frozen held-out set. Only a task built from a dataset can be improved today. Always a dry run: it returns the task.improve.dry_run quote, starts no job and charges nothing. Reading this task may apply a pending promotion: when no version is live, a finished version becomes live if it was compared with the base model and is not worse, or a finished version that scores at least as well as the live one on your labelled rows, and is not shown to be worse, replaces it. Run the improvement itself with the SDK or CLI.": [],
+    "data for improve is {\"dataset\": {\"id\", \"version\"}}: only a dataset keeps the frozen held-out set.": [],
+    "List datasets": [],
+    "Your datasets that have not expired, the one that expires last first. To train a task on one, pass its id and version as data: {\"dataset\": {\"id\", \"version\"}} to task_create or task_improve. rows, train_rows and validation_rows count its rows; expires_at is when it is deleted. When has_more is true, call again with after set to last_id. Free.": [
+      "task_create",
+      "task_improve"
+    ],
+    "The last_id of the page before.": [],
+    "Gridline refused the request (HTTP <status>, invalid_request): The server refused the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
+    "Gridline refused the request (HTTP <status>, invalid_value): The server refused a value in the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
+    "Gridline refused the request (HTTP <status>, not_found): Not found: no such task or version for this account, or the task API is not switched on for it.": [],
+    "Gridline refused the request (HTTP <status>, invalid_state): The task or version is in a state that does not allow this (for example a version still running, one that is not promotable, or a frozen held-out dataset that expired).": [],
+    "Gridline refused the request (HTTP <status>, rate_limit_exceeded): A limit was reached (too many requests, tasks or running jobs). Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
+    "Gridline refused the request (HTTP <status>, limit_exceeded): A limit was reached. Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
+    "Gridline refused the request (HTTP <status>, spend_cap_exceeded): This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.": [
+      "task_create"
+    ],
+    "Gridline refused the request (HTTP <status>, insufficient_quota): Not enough credit for this job.": [],
+    "Gridline refused the request (HTTP <status>, permission_denied): This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.": [],
+    "Gridline refused the request (HTTP <status>, insufficient_permissions): This key may not do that.": [],
+    "Gridline refused the request (HTTP <status>, server_error): The server could not complete the request; retry later.": [],
+    "Gridline refused the request (HTTP <status>, service_unavailable): The server could not complete the request; retry later.": [],
+    "Gridline refused the request (HTTP <status>, price_unpublished): The teacher or student model is not available for this job.": [],
+    "Gridline refused the request (HTTP <status>, model_not_found): The teacher or student model is not available for this job.": [],
+    "Gridline refused the request (HTTP <status>, model_retired): The teacher or student model is retired for new jobs. Choose a supported model.": [],
+    "Gridline refused the request (HTTP <status>, model_not_available): The teacher or student model is not available for this job.": [],
+    "Gridline refused the request (HTTP <status>, job_too_large): The request or job is too large.": [],
+    "Gridline refused the request (HTTP <status>, request_too_large): The request or job is too large.": [],
+    "Gridline refused the request (HTTP <status>, file_too_large): The request or job is too large.": [],
+    "Gridline refused the request (HTTP <status>, invalid_file_format): The prompts file or dataset is not usable: check its format and that it leaves enough training rows after the validation split, then upload it again.": [],
+    "Gridline refused the request (HTTP <status>, storage_limit_exceeded): The account's storage limit was reached; free storage you no longer need, then retry.": [],
+    "Gridline refused the request (HTTP <status>, limit_unenforceable): A limit could not be enforced for this request; retry later or lower the job's size.": [],
+    "Gridline refused the request (HTTP <status>, adapter_invalid): The trained adapter could not be used; contact support with the task and version.": [],
+    "Gridline refused the request (HTTP <status>, context_length_exceeded): A prompt is longer than the model's context; shorten the prompts or the instruction.": [],
+    "Gridline refused the request (HTTP <status>, placement_unavailable): No capacity is available for this job right now; retry later.": [],
+    "Gridline refused the request (HTTP <status>, unsupported_version): This request needs a newer client or API version.": [],
+    "Gridline refused the request (HTTP <status>, permission_denied): This key may not do that.": [],
+    "Gridline refused the request (HTTP <status>, invalid_request): teacher is a model id.": [],
+    "Gridline refused the request (HTTP <status>, invalid_request): teacher is required: send a model id. GET /v1/models lists the models for this account.": [],
+    "Gridline refused the request (HTTP <status>, invalid_request): No teacher was named and 3 rows of this dataset have no label. Name a teacher to answer them, or send a fully labelled dataset.": [],
+    "The API answered with a body that is not JSON.": [],
+    "Request failed: no route": [],
+    "Task <task> version 1 (job <job>) is failed.": [],
+    "Task <task> version 1 (job <job>) is cancelled.": [],
+    "Task <task> version 1 waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/<job>/review.": [],
+    "Task <task> version 1 (job <job>): the teacher check advised stopping. Decide with POST /distillation/jobs/<job>/teacher_check.": [],
+    "Task <task> version 1 (job <job>) has a status this tool does not know.": [],
+    "This call can spend credit. If the tool supports dry_run, set it to true first for a quote. Otherwise, check the price at https://gridlinegpu.com/pricing. To accept the cost, call again with confirm_spend: true.": [],
+    "task_create starts a paid version. Send dry_run: true to see its quote, then spend_cap_usd (at least the quote's max_total_usd) to run it.": [
+      "task_create"
+    ],
+    "The answer is not a task object.": [],
+    "The answer is not a list object.": [],
+    "The answer is not a task.version object.": [],
+    "The answer is not a task.deleted object.": [],
+    "The task was not reported deleted.": [],
+    "Send at least one of name, metadata or serving.": [],
+    "The answer is not a task.dry_run quote marked dry_run: true, so this tool cannot tell that no job started. Check list_distillations for a job you did not mean to start and cancel it with cancel_distillation; run the dry run again only after that.": [
+      "list_distillations",
+      "cancel_distillation"
+    ],
+    "task_create asked for a quote only, but Gridline answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+      "task_create",
+      "get_distillation",
+      "task_version_get",
+      "cancel_distillation"
+    ],
+    "task_create asked for a quote only, but Gridline answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+      "task_create",
+      "list_distillations",
+      "task_list",
+      "cancel_distillation"
+    ],
+    "The task.dry_run quote has no valid cost ceiling (version.max_total_usd, US dollars as a decimal string), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.": [],
+    "The task.dry_run quote does not carry the name you sent (name), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "The task.dry_run quote is for different data than data.prompts_file, so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "The answer is not a task.improve.dry_run quote marked dry_run: true, so this tool cannot tell that no job started. Check list_distillations for a job you did not mean to start and cancel it with cancel_distillation; run the dry run again only after that.": [
+      "list_distillations",
+      "cancel_distillation"
+    ],
+    "task_improve asked for a quote only, but Gridline answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+      "task_improve",
+      "get_distillation",
+      "task_version_get",
+      "cancel_distillation"
+    ],
+    "task_improve asked for a quote only, but Gridline answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+      "task_improve",
+      "list_distillations",
+      "task_list",
+      "cancel_distillation"
+    ],
+    "The task.improve.dry_run quote has no valid cost ceiling (version.max_total_usd, US dollars as a decimal string), so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote is for a different task than task_id, so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote names no dataset id and version (input), so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote is for a different dataset than data.dataset.id, so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote is for a different dataset version than data.dataset.version, so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote has no version number (number), so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.improve.dry_run quote has no frozen held-out set (held_out), so it cannot be used. It is marked as a dry run, so it started no job. Re-read the task with task_get, then run task_improve again with the same inputs; this tool does not retry on its own.": [
+      "task_get",
+      "task_improve"
+    ],
+    "The task.dry_run quote is for different data than data.dataset, so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: name is a non-empty string of at most 128 characters. at name": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: teacher and student are model ids. at teacher": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: spec is {instruction, output, examples?}: output is a label, json or text object, examples are {input, output} at spec": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: data is {\"prompts_file\": \"file-...\"} or {\"dataset\": {\"id\", \"version\"}}. at data": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: Unrecognized key: \"[redacted]\". Supported fields are n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.n_epochs is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: metadata is up to 16 string pairs (keys 1-64 characters, values up to 512, none starting gridline_), and may not carry a credential. at metadata": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: Unrecognized key: \"[redacted]\". The only supported field is dataset. at data": [
+      "task_improve"
+    ],
+    "The task.dry_run quote names no dataset id and version (input), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "The task.dry_run quote is for a different dataset than data.dataset.id, so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "The task.dry_run quote is for a different dataset version than data.dataset.version, so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: teacher and student are model ids. at student": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.method is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.lora_rank is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.max_tokens is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.temperature is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.validation_split is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.run_student_batch is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.keep_truncated is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.student_system is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.distillation_method is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.teacher_check is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.review is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.review_sample_size is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_create: options.capacity_wait_hours is not a value the server accepts. at options": [
+      "task_create"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_update: name is a non-empty string of at most 128 characters. at name": [
+      "task_update"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_update: metadata is up to 16 string pairs (keys 1-64 characters, values up to 512, none starting gridline_), and may not carry a credential. at metadata": [
+      "task_update"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: Unrecognized key: \"[redacted]\". Supported fields are n_epochs, method, lora_rank, max_tokens, temperature, validation_split, run_student_batch, keep_truncated, student_system, distillation_method, teacher_check, review, review_sample_size, capacity_wait_hours. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.n_epochs is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.method is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.lora_rank is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.max_tokens is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.temperature is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.validation_split is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.run_student_batch is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.keep_truncated is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.student_system is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.distillation_method is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.teacher_check is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.review is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.review_sample_size is not a value the server accepts. at options": [
+      "task_improve"
+    ],
+    "MCP error -32602: Input validation error: Invalid arguments for tool task_improve: options.capacity_wait_hours is not a value the server accepts. at options": [
+      "task_improve"
+    ]
+  },
+  "hosted": {
+    "Gridline refused the request (HTTP <status>, invalid_api_key): This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://gridlinegpu.com/dashboard/tokens.": [],
+    "No Gridline API key on this request. Send it as the header Authorization: Bearer <key> (create one at https://gridlinegpu.com/dashboard/tokens), then retry.": []
+  },
+  "packaged": {
+    "Gridline refused the request (HTTP <status>, invalid_api_key): Not logged in, or the key is not valid: log in again (gridline login).": [],
+    "Not logged in to Gridline. Call login (existing account) or signup (new account), then retry.": [
+      "login",
+      "signup"
+    ]
+  }
+}

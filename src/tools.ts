@@ -1,7 +1,10 @@
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { z } from "zod";
+import { strictInput } from "./arguments.ts";
 import { GridlineApiError, type GridlineClient, seg } from "./client.ts";
+import { saveDownload } from "./download.ts";
+import { idempotencyKey, paidStart } from "./paid-start.ts";
 
 export type ToolResult = Readonly<{
   content: ReadonlyArray<{ type: "text"; text: string }>;
@@ -22,9 +25,9 @@ export type ToolDef = Readonly<{
 export const PRICING_URL = "https://gridlinegpu.com/pricing";
 
 const COST_FINE_TUNE = `Costs credit: a fine-tune is charged per 1M trained tokens (training tokens × epochs) at the base model's published fine-tuning price, with the per-job minimum (${PRICING_URL}). When the job starts, its maximum possible cost is held from your credit and the unused part is returned when it ends; a job your credit cannot cover does not start (insufficient_quota). The created job object carries Gridline's quote (an upper bound). Jobs stopped by a platform fault or the time limit are not charged.`;
-const COST_BATCH = `Costs credit: a batch is charged per 1M input and output tokens at the model's published batch price, and at least the model's per-batch minimum (${PRICING_URL}). A batch whose upper bound your credit cannot cover is refused before it runs.`;
+const COST_BATCH = `Costs credit: a batch is charged per 1M input and output tokens at the model's published batch price, and at least the model's per-batch minimum (${PRICING_URL}). A batch whose upper bound your credit cannot cover is refused before it runs. A "72h" batch first waits up to 48 hours for a top-up.`;
 const COST_EVAL_RUN = `Costs credit unless dry_run is true: an eval run is billed as ordinary batches at published batch prices, each at least its model's per-batch minimum (${PRICING_URL}). A run that only uses string_check and text_similarity on a file's own answers creates no batch and costs nothing. Send dry_run: true first to get the quote.`;
-const COST_DISTILLATION = `Costs credit unless dry_run is true: a distillation job runs three stages, each billed as the ordinary batch or fine-tune it is: the teacher's batch over your prompts (batch price, per-batch minimum), the student fine-tune (per trained token, per-job minimum) and, unless run_student_batch is false, a student batch over the held-out prompts (${PRICING_URL}). Send dry_run: true first: it returns the quote (object distillation.quote, with max_total_usd, the sum of each stage's maximum, and each stage's bound) and creates nothing. spend_cap_usd refuses a job whose quote is over it (spend_cap_exceeded).`;
+const COST_DISTILLATION = `Costs credit unless dry_run is true: a distillation job runs three stages, each billed as the ordinary batch or fine-tune it is: the teacher's batch over your prompts (batch price, per-batch minimum), the student fine-tune (per trained token, per-job minimum) and, unless run_student_batch is false, a student batch over the held-out prompts (${PRICING_URL}). Send dry_run: true first: it returns the quote (object distillation.quote, with max_total_usd, the sum of each stage's maximum, and each stage's bound) and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.`;
 const FREE = "Free: no charge.";
 
 export const STUDENT_SYSTEM_BYTES = 2_048;
@@ -73,11 +76,16 @@ async function uploadPrompts(client: GridlineClient, rawPath: string): Promise<s
   return file.id;
 }
 
-export const SPEND_GUARD_MESSAGE =
-  "This call spends credit, so it needs confirm_spend: true. Read the quote first (create_fine_tune, create_eval_run or create_distillation with dry_run: true, the model's price from list_models or " +
-  `${PRICING_URL}), then call again with confirm_spend: true.`;
+export const SPEND_GUARD_MESSAGE = `This call can spend credit. If the tool supports dry_run, set it to true first for a quote. Otherwise, check the price at ${PRICING_URL}. To accept the cost, call again with confirm_spend: true.`;
 
 const id = (what: string) => z.string().min(1).max(200).describe(what);
+const stringMetadata = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (value) => Object.values(value).every((item) => typeof item === "string"),
+    "Metadata values must be strings.",
+  )
+  .meta({ additionalProperties: { type: "string" } });
 const distillationJobId = z
   .string()
   .regex(DISTILLATION_JOB_ID)
@@ -98,17 +106,50 @@ const confirmSpend = z
     "Must be true for this call to run: you have read the quote or price and accept the charge.",
   );
 
+const LOCAL_ARGS = ["confirm_spend", "idempotency_key"];
 function body(
   args: Record<string, unknown>,
   omit: readonly string[] = [],
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args))
-    if (value !== undefined && key !== "confirm_spend" && !omit.includes(key)) out[key] = value;
+    if (value !== undefined && !LOCAL_ARGS.includes(key) && !omit.includes(key)) out[key] = value;
   return out;
 }
 
 const str = (value: unknown): string => String(value);
+
+const LIST_TOOL_LIST: ToolDef[] = [
+  {
+    name: "list_batches",
+    title: "List batches",
+    description: `List your batches, newest first. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { ...pageArgs },
+    run: (client, args) =>
+      client.get("/batches", {
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+  {
+    name: "list_eval_runs",
+    title: "List an eval's runs",
+    description: `List an eval's runs, newest first. ${FREE}`,
+    spends: false,
+    readOnly: true,
+    inputSchema: { eval_id: id("Eval id (eval_...)."), ...pageArgs },
+    run: (client, args) =>
+      client.get(`/evals/${seg(str(args.eval_id))}/runs`, {
+        order: "desc",
+        after: args.after as string | undefined,
+        limit: args.limit as number | undefined,
+      }),
+  },
+];
+
+export const LIST_TOOLS: readonly ToolDef[] = Object.freeze(LIST_TOOL_LIST);
 
 const TOOL_LIST: ToolDef[] = [
   {
@@ -149,14 +190,20 @@ const TOOL_LIST: ToolDef[] = [
       model: z.string().min(1).describe("Base model id, e.g. qwen3.5-9b (see list_models)."),
       training_file: id("File id of the training data (purpose fine-tune)."),
       validation_file: id("Optional validation file id.").optional(),
+      max_charge_usd: z.string().min(1).optional(),
+      integrations: z.array(z.unknown()).max(0).nullable().optional(),
       method: z
         .union([z.enum(["lora", "qlora"]), z.record(z.string(), z.unknown())])
         .optional()
         .describe('"lora", "qlora", or an OpenAI method object (supervised or dpo).'),
       hyperparameters: z.record(z.string(), z.unknown()).optional().describe("Training settings."),
-      suffix: z.string().max(64).optional().describe("A short label in the ft: model name."),
+      suffix: z
+        .string()
+        .max(64)
+        .optional()
+        .describe("A short label saved on the job. Gridline leaves it out of the model name."),
       seed: z.number().int().optional(),
-      metadata: z.record(z.string(), z.string()).optional(),
+      metadata: stringMetadata.optional(),
       dry_run: z
         .boolean()
         .optional()
@@ -164,8 +211,15 @@ const TOOL_LIST: ToolDef[] = [
           "true: return the quote and the credit check only; nothing is created or charged.",
         ),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
-    run: (client, args) => client.post("/fine_tuning/jobs", body(args)),
+    run: (client, args) =>
+      paidStart(client, args, {
+        path: "/fine_tuning/jobs",
+        body: body(args),
+        what: "fine-tuning job",
+        check: "list_fine_tunes",
+      }),
   },
   {
     name: "list_fine_tunes",
@@ -224,14 +278,20 @@ const TOOL_LIST: ToolDef[] = [
         .optional()
         .describe('Default "/v1/chat/completions".'),
       completion_window: z.enum(["24h", "72h"]).optional().describe('Default "24h".'),
-      metadata: z.record(z.string(), z.string()).optional(),
+      metadata: stringMetadata.optional(),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: (client, args) =>
-      client.post("/batches", {
-        endpoint: "/v1/chat/completions",
-        completion_window: "24h",
-        ...body(args),
+      paidStart(client, args, {
+        path: "/batches",
+        body: {
+          endpoint: "/v1/chat/completions",
+          completion_window: "24h",
+          ...body(args),
+        },
+        what: "batch",
+        check: "list_batches",
       }),
   },
   {
@@ -255,14 +315,19 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "download_results",
     title: "Download batch results",
-    description: `Save a batch's output (or error) file to a local path. Give batch_id (which: "output" or "error") or a file_id. ${FREE}`,
+    description: `Save a batch's output (or error) file to a local path. Give batch_id (which: "output" or "error") or a file_id. By default, the download stops if the path already exists. Set overwrite to true to replace a regular file. ${FREE}`,
     spends: false,
     readOnly: false,
+    destructive: true,
     inputSchema: {
       batch_id: id("Batch id.").optional(),
       file_id: id("A file id to download instead of a batch's.").optional(),
       which: z.enum(["output", "error"]).optional().describe('Default "output".'),
       output_path: z.string().min(1).describe("Local path to write the JSONL to."),
+      overwrite: z
+        .boolean()
+        .optional()
+        .describe("Replace an existing regular file. Defaults to false."),
     },
     run: async (client, args) => {
       let fileId = args.file_id === undefined ? null : str(args.file_id);
@@ -283,10 +348,10 @@ const TOOL_LIST: ToolDef[] = [
           );
         fileId = value;
       }
-      const bytes = await client.getBytes(`/files/${seg(fileId)}/content`);
       const path = resolve(str(args.output_path));
-      await writeFile(path, bytes);
-      return { file_id: fileId, path, bytes: bytes.byteLength };
+      const url = `/files/${seg(fileId)}/content`;
+      const bytes = await saveDownload(path, args.overwrite === true, () => client.getBytes(url));
+      return { file_id: fileId, path, bytes };
     },
   },
   {
@@ -302,14 +367,14 @@ const TOOL_LIST: ToolDef[] = [
         .array(z.record(z.string(), z.unknown()))
         .min(1)
         .describe("Graders, OpenAI's shape."),
-      metadata: z.record(z.string(), z.string()).optional(),
+      metadata: stringMetadata.optional(),
     },
     run: (client, args) => client.post("/evals", body(args)),
   },
   {
     name: "create_eval_run",
     title: "Run an eval",
-    description: `Run an eval over a data source: a file of items, or completions sampled from a model (a base model or your ft: model, to compare them). ${COST_EVAL_RUN} Requires confirm_spend: true unless dry_run is true.`,
+    description: `Run an eval over a data source: a file of items, or completions sampled from a model (a base model or your ft: model, to compare them). A run uses up to 500 valid rows from the first 10,000 lines. Scanning can stop sooner at the input size limit. The skipped counts exclude rows the scan never reached. ${COST_EVAL_RUN} Requires confirm_spend: true unless dry_run is true.`,
     spends: true,
     readOnly: false,
     inputSchema: {
@@ -317,11 +382,22 @@ const TOOL_LIST: ToolDef[] = [
       name: z.string().min(1).max(200).optional(),
       data_source: z.record(z.string(), z.unknown()).describe("OpenAI eval run data_source."),
       dry_run: z.boolean().optional().describe("true: return the quote only; nothing runs."),
-      metadata: z.record(z.string(), z.string()).optional(),
+      max_charge_usd: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("The highest charge you accept, from the quote."),
+      metadata: stringMetadata.optional(),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: (client, args) =>
-      client.post(`/evals/${seg(str(args.eval_id))}/runs`, body(args, ["eval_id"])),
+      paidStart(client, args, {
+        path: `/evals/${seg(str(args.eval_id))}/runs`,
+        body: body(args, ["eval_id"]),
+        what: "eval run",
+        check: "list_eval_runs for this eval",
+      }),
   },
   {
     name: "get_eval_run",
@@ -407,13 +483,25 @@ const TOOL_LIST: ToolDef[] = [
         .describe(
           "Keep teacher answers cut at max_tokens in the training file (default false: they are left out, still billed).",
         ),
+      capacity_wait_hours: z
+        .number()
+        .int()
+        .min(1)
+        .max(72)
+        .nullable()
+        .optional()
+        .describe(
+          "How many hours to wait for a GPU after a fine-tune cannot get one. This setting currently affects only Gridline test accounts.",
+        ),
       spend_cap_usd: z
         .number()
         .positive()
         .max(10_000)
         .optional()
-        .describe("Refuse the job if the quote's max_total_usd is over this."),
-      metadata: z.record(z.string(), z.string()).optional(),
+        .describe(
+          "If this is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
+        ),
+      metadata: stringMetadata.optional(),
       dry_run: z
         .boolean()
         .optional()
@@ -421,6 +509,7 @@ const TOOL_LIST: ToolDef[] = [
           "true: return the quote only; no job is created and nothing is charged (a local prompts file is still uploaded, free).",
         ),
       confirm_spend: confirmSpend,
+      idempotency_key: idempotencyKey,
     },
     run: async (client, args) => {
       const problem = studentSystemProblem(args.student_system);
@@ -435,10 +524,17 @@ const TOOL_LIST: ToolDef[] = [
         args.prompts === undefined
           ? str(args.prompts_file)
           : await uploadPrompts(client, str(args.prompts));
-      const answer = await client.post(
-        "/distillation/jobs",
-        body({ ...args, prompts_file: fileId }, ["prompts"]),
-      );
+      const answer = await paidStart(client, args, {
+        path: "/distillation/jobs",
+        body: body({ ...args, prompts_file: fileId }, ["prompts"]),
+        what: "distillation job",
+        check: "list_distillations",
+        ...(args.prompts === undefined
+          ? {}
+          : {
+              note: `(your prompts were uploaded as ${fileId}; to repeat this exact request, send that id as prompts_file instead of prompts, with the same key)`,
+            }),
+      });
       if (
         args.dry_run === true &&
         typeof answer === "object" &&

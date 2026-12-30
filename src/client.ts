@@ -11,8 +11,10 @@ export type GridlineConfig = Readonly<{
   token: string | null | (() => string | null);
   baseUrl: string;
   fetch: FetchLike;
+  startDeadlineMs?: number;
   userAgent?: string;
   notLoggedInMessage?: string;
+  invalidKeyMessage?: string;
   headers?: Readonly<Record<string, string>>;
 }>;
 
@@ -44,17 +46,25 @@ export class GridlineApiError extends Error {
   readonly code: string | null;
   readonly param: string | null;
   readonly type: string | null;
+  readonly reason: string | null;
   constructor(
     message: string,
     status: number,
-    fields: { code?: string | null; param?: string | null; type?: string | null } = {},
+    fields: {
+      code?: string | null;
+      param?: string | null;
+      type?: string | null;
+      reason?: string | null;
+      cause?: unknown;
+    } = {},
   ) {
-    super(message);
+    super(message, { cause: fields.cause });
     this.name = "GridlineApiError";
     this.status = status;
     this.code = fields.code ?? null;
     this.param = fields.param ?? null;
     this.type = fields.type ?? null;
+    this.reason = fields.reason ?? null;
   }
 
   toJSON(): Record<string, unknown> {
@@ -74,14 +84,23 @@ export function scrub(text: string, token: string): string {
   return token.length >= 4 ? text.split(token).join("[redacted]") : text;
 }
 
+export type PostOptions = Readonly<{
+  headers?: Record<string, string>;
+  keepalive?: boolean;
+  redirect?: "manual";
+}>;
+
 export type GridlineClient = Readonly<{
+  startDeadlineMs?: number;
   get(path: string, query?: Record<string, string | number | undefined>): Promise<unknown>;
-  post(path: string, body?: unknown): Promise<unknown>;
+  post(path: string, body?: unknown, options?: PostOptions): Promise<unknown>;
   postForm(path: string, form: FormData): Promise<unknown>;
   patch(path: string, body: unknown): Promise<unknown>;
   delete(path: string): Promise<unknown>;
   getBytes(path: string): Promise<Uint8Array>;
   getMergedFileUrl(path: string): Promise<{ url: string; requires_authorization: boolean }>;
+  notLoggedInMessage?: string;
+  invalidKeyMessage?: string;
 }>;
 
 export function seg(value: string): string {
@@ -112,11 +131,11 @@ export function createClient(config: GridlineConfig): GridlineClient {
     try {
       const request = init(token);
       response = await config.fetch(`${config.baseUrl}${path}`, request);
-      if (response.ok || (request.redirect === "manual" && response.status === 302))
-        return response;
+      const signed = request.method === "GET" && request.redirect === "manual";
+      if (response.ok || (signed && response.status === 302)) return response;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new GridlineApiError(scrub(`Request failed: ${message}`, token), 0);
+      throw new GridlineApiError(scrub(`Request failed: ${message}`, token), 0, { cause: error });
     }
     const text = await response.text().catch(() => "");
     let parsed: unknown = null;
@@ -137,6 +156,10 @@ export function createClient(config: GridlineConfig): GridlineClient {
       code: typeof error?.code === "string" ? error.code : null,
       param: typeof error?.param === "string" ? error.param : null,
       type: typeof error?.type === "string" ? error.type : null,
+      reason:
+        typeof error?.message === "string"
+          ? scrub(error.message, token).trim().slice(0, 500) || null
+          : null,
     });
   }
 
@@ -151,6 +174,9 @@ export function createClient(config: GridlineConfig): GridlineClient {
   }
 
   return Object.freeze({
+    startDeadlineMs: config.startDeadlineMs,
+    notLoggedInMessage: config.notLoggedInMessage,
+    invalidKeyMessage: config.invalidKeyMessage,
     async get(path, query) {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(query ?? {}))
@@ -158,11 +184,12 @@ export function createClient(config: GridlineConfig): GridlineClient {
       const suffix = params.size === 0 ? "" : `?${params.toString()}`;
       return json(await send(`${path}${suffix}`, (t) => ({ method: "GET", headers: headers(t) })));
     },
-    async post(path, body) {
+    async post(path, body, { headers: extra, ...options } = {}) {
       return json(
         await send(path, (t) => ({
+          ...options,
           method: "POST",
-          headers: headers(t, { "content-type": "application/json" }),
+          headers: headers(t, { "content-type": "application/json", ...extra }),
           body: JSON.stringify(body ?? {}),
         })),
       );

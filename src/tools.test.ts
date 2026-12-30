@@ -1,10 +1,25 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  linkSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import * as files from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { createClient, DEFAULT_BASE_URL, type FetchLike } from "./client.ts";
+import { saveDownload } from "./download.ts";
 import { COMPARE_TOOLS } from "./loop-tools.ts";
+import { REMOTE_TOOLS } from "./remote-tools.ts";
+import { TASK_CREATE_TOOL } from "./task-tools.ts";
 import {
   callTool,
   needsConfirm,
@@ -46,6 +61,270 @@ const parse = (result: { content: ReadonlyArray<{ text: string }> }) =>
 const FILE = `file-${"a".repeat(32)}`;
 const JOB = `distjob-${"b".repeat(32)}`;
 const path = (call: Call | undefined) => (call === undefined ? "" : new URL(call.url).pathname);
+
+describe("tool limits and spend guidance", () => {
+  test("the evaluation tool states its row and line limits", () => {
+    for (const tools of [TOOLS, REMOTE_TOOLS]) {
+      const run = tools.find((t) => t.name === "create_eval_run");
+      expect(run?.description).toContain("up to 500 valid rows from the first 10,000 lines");
+      expect(run?.description).toContain("The skipped counts exclude rows the scan never reached.");
+    }
+  });
+
+  test("a distillation cap below the full price means fewer rows, in task_create's words", () => {
+    const words =
+      "If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.";
+    for (const { description } of [tool("create_distillation"), TASK_CREATE_TOOL])
+      expect(description).toContain(words);
+    expect(tool("create_distillation").inputSchema.spend_cap_usd).toHaveProperty(
+      "description",
+      "If this is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
+    );
+  });
+
+  test("the batch tool says a 72h batch waits for credit before it is refused", () => {
+    expect(tool("create_batch").description).toContain(
+      'A batch whose upper bound your credit cannot cover is refused before it runs. A "72h" batch first waits up to 48 hours for a top-up.',
+    );
+  });
+
+  test("the comparison tool describes its actual default and ceiling", () => {
+    const compare = COMPARE_TOOLS.find((t) => t.name === "compare_fine_tune");
+    const limits = "Compare up to 100 rows by default. Set max_rows to compare up to 200.";
+    expect(compare?.description).toContain(limits);
+    expect(compare?.inputSchema.max_rows).toHaveProperty("description", limits);
+  });
+
+  test("the label is stored on the job and the price comes from a quote or pricing", () => {
+    expect(tool("create_fine_tune").inputSchema.suffix).toHaveProperty(
+      "description",
+      "A short label saved on the job. Gridline leaves it out of the model name.",
+    );
+    expect(SPEND_GUARD_MESSAGE).not.toContain("list_models");
+    expect(SPEND_GUARD_MESSAGE).toContain("https://gridlinegpu.com/pricing");
+    expect(SPEND_GUARD_MESSAGE).toContain("dry_run");
+  });
+});
+
+describe("local result files", () => {
+  const download = tool("download_results");
+  const bytes = new TextEncoder().encode("new\n");
+
+  test("preserve an existing file unless overwrite is explicitly true", async () => {
+    const { calls, client } = api(() => bytes);
+    const out = join(dir, "existing.jsonl");
+    const args = { file_id: FILE, output_path: out };
+    writeFileSync(out, "previous");
+    for (const input of [args, { ...args, overwrite: false }]) {
+      const result = await callTool(download, client, input);
+      expect(result.isError).toBe(true);
+      expect(parse(result).error.message).toBe(
+        "The output path already exists. Choose a new path or set overwrite to true to replace the file.",
+      );
+      expect(readFileSync(out, "utf8")).toBe("previous");
+    }
+    expect(calls).toHaveLength(0);
+    const original = statSync(out, { bigint: true });
+    const replaced = await callTool(download, client, { ...args, overwrite: true });
+    expect(parse(replaced)).toEqual({ file_id: FILE, path: out, bytes: bytes.byteLength });
+    expect(readFileSync(out, "utf8")).toBe("new\n");
+    expect(statSync(out, { bigint: true }).ino).toBe(original.ino);
+    if (process.platform !== "win32") expect(statSync(out).mode & 0o777).toBe(0o600);
+  });
+
+  test("concurrent overwrites cannot mix two results and a later download still works", async () => {
+    const folder = mkdtempSync(join(dir, "busy-"));
+    const out = join(folder, "result.jsonl");
+    writeFileSync(out, "previous");
+    const first = await saveDownload(out, true, async () => {
+      let reads = 0;
+      const second = saveDownload(out, true, async () => {
+        reads++;
+        return new Uint8Array(2048);
+      });
+      await expect(second).rejects.toMatchObject({
+        status: 409,
+        message: "Choose a different output path.",
+      });
+      expect(reads).toBe(0);
+      expect(readFileSync(out, "utf8")).toBe("previous");
+      return bytes;
+    });
+    expect(first).toBe(bytes.byteLength);
+    expect(readFileSync(out, "utf8")).toBe("new\n");
+    expect(await saveDownload(out, true, async () => new Uint8Array())).toBe(0);
+    expect(readFileSync(out).byteLength).toBe(0);
+  });
+
+  test("a disk without hard links refuses the download before reading any bytes", async () => {
+    const folder = mkdtempSync(join(dir, "no-links-"));
+    const out = join(folder, "result.jsonl");
+    const { calls, client } = api(() => bytes);
+    const noLinks = spyOn(files, "link").mockRejectedValue(
+      Object.assign(new Error("cannot link"), { code: "ENOTSUP" }),
+    );
+    try {
+      const result = await callTool(download, client, { file_id: FILE, output_path: out });
+      expect(parse(result).error.message).toBe("Choose a different output path.");
+      expect(calls).toHaveLength(0);
+      expect(readdirSync(folder)).toEqual([]);
+    } finally {
+      noLinks.mockRestore();
+    }
+  });
+
+  test("overwrite leaves other links to the original file unchanged", async () => {
+    const folder = mkdtempSync(join(dir, "alias-"));
+    const out = join(folder, "result.jsonl");
+    const other = join(folder, "other.jsonl");
+    writeFileSync(other, "previous");
+    linkSync(other, out);
+    const { client, calls } = api(() => bytes);
+    const result = await callTool(download, client, {
+      file_id: FILE,
+      output_path: out,
+      overwrite: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(readFileSync(other, "utf8")).toBe("previous");
+    expect(readFileSync(out, "utf8")).toBe("previous");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "overwrite leaves a file swapped in during the download untouched",
+    async () => {
+      const folder = mkdtempSync(join(dir, "moved-"));
+      const out = join(folder, "result.jsonl");
+      const moved = join(folder, "moved.jsonl");
+      writeFileSync(out, "previous");
+      const { client } = api(() => {
+        renameSync(out, moved);
+        writeFileSync(out, "other");
+        return bytes;
+      });
+      const result = await callTool(download, client, {
+        file_id: FILE,
+        output_path: out,
+        overwrite: true,
+      });
+      expect(result.isError).toBe(true);
+      expect(readFileSync(out, "utf8")).toBe("other");
+      expect(parse(result).error.message).toBe("Choose a different output path.");
+      expect(readFileSync(moved, "utf8")).toBe("previous");
+    },
+  );
+
+  test("the overwrite option accepts only booleans", () => {
+    const schema = z.object(download.inputSchema);
+    const args = { file_id: FILE, output_path: "result.jsonl" };
+    expect(schema.parse(args).overwrite).toBeUndefined();
+    for (const overwrite of [true, false]) {
+      expect(schema.parse({ ...args, overwrite }).overwrite).toBe(overwrite);
+    }
+    for (const overwrite of ["true", 1, null]) {
+      expect(schema.safeParse({ ...args, overwrite }).success).toBe(false);
+    }
+  });
+
+  test("a failed download keeps the original even with overwrite enabled", async () => {
+    const folder = mkdtempSync(join(dir, "failed-"));
+    const out = join(folder, "result.jsonl");
+    writeFileSync(out, "previous");
+    const { client } = api(() => {
+      throw new Error("connection lost");
+    });
+    const result = await callTool(download, client, {
+      file_id: FILE,
+      output_path: out,
+      overwrite: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(readFileSync(out, "utf8")).toBe("previous");
+    expect(readdirSync(folder)).toEqual(["result.jsonl"]);
+    expect(await saveDownload(out, true, async () => bytes)).toBe(bytes.byteLength);
+    expect(readFileSync(out, "utf8")).toBe("new\n");
+  });
+
+  test("keep a file that appeared while fetching the bytes", async () => {
+    const folder = mkdtempSync(join(dir, "new-"));
+    const out = join(folder, "result.jsonl");
+    const { client } = api(() => {
+      writeFileSync(out, "new owner");
+      return bytes;
+    });
+    const result = await callTool(download, client, { file_id: FILE, output_path: out });
+    expect(parse(result).error.status).toBe(409);
+    expect(readFileSync(out, "utf8")).toBe("new owner");
+    expect(readdirSync(folder)).toEqual(["result.jsonl"]);
+  });
+
+  test("two downloads to an absent path have one winner and leave no partial file", async () => {
+    const folder = mkdtempSync(join(dir, "race-"));
+    const out = join(folder, "result.jsonl");
+    const results = await Promise.all(
+      ["first", "second"].map((text) =>
+        callTool(download, api(() => new TextEncoder().encode(text)).client, {
+          file_id: FILE,
+          output_path: out,
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.isError)).toHaveLength(1);
+    expect(readFileSync(out, "utf8")).toBe(results[0]?.isError ? "second" : "first");
+    expect(readdirSync(folder)).toEqual(["result.jsonl"]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "overwrite refuses links, broken links and directories",
+    async () => {
+      const folder = mkdtempSync(join(dir, "paths-"));
+      const target = join(folder, "target");
+      const link = join(folder, "link");
+      const broken = join(folder, "broken");
+      writeFileSync(target, "previous");
+      symlinkSync(target, link);
+      symlinkSync(join(folder, "missing"), broken);
+      const { calls, client } = api(() => bytes);
+      for (const output_path of [folder, link, broken]) {
+        const result = await callTool(download, client, {
+          file_id: FILE,
+          output_path,
+          overwrite: true,
+        });
+        expect(parse(result).error.message).toBe(
+          "Choose a different output path. Gridline can replace only a regular file.",
+        );
+      }
+      expect(calls).toHaveLength(0);
+      expect(readFileSync(target, "utf8")).toBe("previous");
+      expect(readdirSync(folder).sort()).toEqual(["broken", "link", "target"]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "recheck the output path after retrieving the bytes",
+    async () => {
+      const folder = mkdtempSync(join(dir, "during-"));
+      const out = join(folder, "result");
+      const target = join(folder, "target");
+      writeFileSync(target, "previous");
+      const { client } = api(() => {
+        symlinkSync(target, out);
+        return bytes;
+      });
+      const result = await callTool(download, client, {
+        file_id: FILE,
+        output_path: out,
+        overwrite: true,
+      });
+      expect(result.isError).toBe(true);
+      expect(lstatSync(out).isSymbolicLink()).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe("previous");
+      expect(readdirSync(folder).sort()).toEqual(["result", "target"]);
+    },
+  );
+});
 
 describe("tool catalogue", () => {
   test("unique names; every tool has a title, a description and a schema", () => {
@@ -206,7 +485,7 @@ describe("request shaping", () => {
   });
 
   test("create_eval_run posts to the eval's runs, dry_run passed through", async () => {
-    const { calls, client } = api(() => ({ object: "eval.run.quote" }));
+    const { calls, client } = api(() => ({ object: "eval.run.quote", id: "evalrun_1" }));
     await callTool(tool("create_eval_run"), client, {
       eval_id: "eval_1",
       data_source: { type: "completions", model: "ft:qwen" },
@@ -216,6 +495,20 @@ describe("request shaping", () => {
     expect(calls[0]?.body).toEqual({
       data_source: { type: "completions", model: "ft:qwen" },
       dry_run: true,
+    });
+    const run = tool("create_eval_run");
+    await run.run(
+      client,
+      z.object(run.inputSchema).parse({
+        eval_id: "eval_1",
+        data_source: { type: "jsonl" },
+        max_charge_usd: "0.600000",
+        confirm_spend: true,
+      }),
+    );
+    expect(calls[1]?.body).toEqual({
+      data_source: { type: "jsonl" },
+      max_charge_usd: "0.600000",
     });
   });
 
@@ -540,14 +833,14 @@ describe("distillation tools (GRI-705 follow-up)", () => {
 });
 
 test("compare_fine_tune forwards a held-out file for the quote and the run", async () => {
-  const { calls, client } = api();
+  const { calls, client } = api(() => ({ id: "ftcmp_1" }));
   const [compare] = COMPARE_TOOLS;
   const args = z.object(compare?.inputSchema ?? {});
-  for (const given of [{ dry_run: true }, { confirm_spend: true }])
+  for (const given of [{ dry_run: true }, { confirm_spend: true, max_charge_usd: "0.600000" }])
     await compare?.run(client, args.parse({ id: "ftjob-1", file: "file-exam", ...given }));
   expect(calls.map((call) => call.body)).toEqual([
     { confirm: false, file: "file-exam" },
-    { confirm: true, file: "file-exam" },
+    { confirm: true, file: "file-exam", max_charge_usd: "0.600000" },
   ]);
 });
 
