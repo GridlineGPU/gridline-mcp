@@ -256,7 +256,7 @@ describe("token file", () => {
     expect((await readTokenFile(file)) === null).toBe(true);
     await expect(checkTokenFile(file)).rejects.toMatchObject({
       code: "token_file_busy",
-      message: expect.stringContaining(`delete the folder ${lock} and log in again`),
+      message: expect.stringContaining("GRIDLINE_API_TOKEN_FILE"),
     });
     expect(readFileSync(join(lock, "previous"), "utf8")).toBe("2020-01-01T00:00:00Z");
     expect(readFileSync(file, "utf8").trim() === OLD_KEY).toBe(true);

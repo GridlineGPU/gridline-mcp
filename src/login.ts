@@ -25,7 +25,7 @@ async function waitForUpdate(path: string, attempt: number): Promise<void> {
   if (attempt >= 50)
     throw new LoginError(
       "token_file_busy",
-      `A login or sign-out may still be changing ${path}. Wait for it to finish. If no login is running, delete the folder ${lockPath(path)} and log in again.`,
+      `A login or sign-out may still be changing ${path}. Wait for it to finish. If the file stays locked, set ${TOKEN_FILE_ENV} to a different path and restart the server.`,
     );
   await delay(10);
 }
@@ -222,7 +222,7 @@ export async function keyFileLeft(path: string, key: string): Promise<string | n
     : `${left}, or this server may load the key again.`;
 }
 
-async function fileVersion(path: string): Promise<string | null> {
+export async function fileVersion(path: string): Promise<string | null> {
   try {
     const info = await lstat(path, { bigint: true });
     return `${info.dev}:${info.ino}:${info.ctimeNs}`;

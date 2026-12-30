@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { FetchLike } from "./client.ts";
 import {
   checkTokenFile,
+  fileVersion,
   forgetKeyFiles,
   keyFileLeft,
   LoginError,
@@ -133,12 +134,20 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
   async function save(
     key: string,
     expires: unknown,
+    expected: string | null,
     next: string,
     howToEnd = `Delete it at ${origin}/dashboard/tokens.`,
   ): Promise<Json | null> {
     try {
       await checkTokenFile(options.tokenFile);
-      await writeTokenFile(options.tokenFile, key, typeof expires === "string" ? expires : "");
+      await writeTokenFile(
+        options.tokenFile,
+        key,
+        typeof expires === "string" ? expires : "",
+        false,
+        null,
+        expected,
+      );
     } catch (error) {
       const revoked = await call("POST", "/api/agent/key/revoke", undefined, key).then(
         (answer) => answer.status === 200 && answer.json.revoked === true,
@@ -234,6 +243,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             message: `${codeHelp(await sender())} Call signup again with the same email, accept_terms true and code.`,
           };
         }
+        const expected = await fileVersion(options.tokenFile);
         const answer = await call(
           "POST",
           "/api/agent/signup/verify",
@@ -255,6 +265,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         const unsaved = await save(
           key,
           expires,
+          expected,
           "The account now exists. Fix the file path, then call email_login with the same email.",
           `Signing in with email_login revokes the signup key. You can also revoke it by setting a password at ${origin}/forgot-password.`,
         );
@@ -294,6 +305,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
             message: `${codeHelp(await sender())} Then call email_login with the email and the code.`,
           };
         }
+        const expected = await fileVersion(options.tokenFile);
         const answer = await call(
           "POST",
           "/api/agent/login/verify",
@@ -309,6 +321,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         const unsaved = await save(
           key,
           expires,
+          expected,
           "That code has been used. Fix the file path, then call email_login with only the email for a new code.",
         );
         if (unsaved !== null) return unsaved;
