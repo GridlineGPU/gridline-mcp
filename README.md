@@ -23,7 +23,7 @@ npx -y @gridlinegpu/mcp
 ### Claude Code
 
 ```sh
-claude mcp add gridline --scope user -- npx -y @gridlinegpu/mcp
+claude mcp add basegrad --scope user -- npx -y @gridlinegpu/mcp
 ```
 
 No key is needed up front: see [Logging in](#logging-in). To pass a key you already have, add
@@ -40,7 +40,7 @@ Add the server to `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` in 
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
       "args": ["-y", "@gridlinegpu/mcp"]
     }
@@ -62,7 +62,7 @@ and restart Claude Desktop:
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
       "args": ["-y", "@gridlinegpu/mcp"]
     }
@@ -79,7 +79,7 @@ The same block works in any client that reads an `mcpServers` config:
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
       "args": ["-y", "@gridlinegpu/mcp"]
     }
@@ -101,7 +101,7 @@ The server finds its API key in this order:
    server's login saved: `GRIDLINE_API_TOKEN_FILE`, else `~/.config/gridline/python-token`. A key
    recorded as expired is skipped.
 3. Otherwise every tool answers `not_logged_in`, and the agent calls the `login` tool. It opens
-   <https://basegrad.com/cli/auth> with a one-time code (and returns the URL and code, for the
+   <https://gridlinegpu.com/cli/auth> with a one-time code (and returns the URL and code, for the
    agent to show you). Sign in, or sign up if you are new, check the code matches and click
    Approve. The agent calls `login` again, and the server saves a 90-day key (scopes `read` and
    `routing:write`, the same as a dashboard key) to the file above, mode 0600. The key is never

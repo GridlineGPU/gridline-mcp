@@ -90,7 +90,7 @@ describe("remote MCP handshake", () => {
     expect(response.headers.get("mcp-session-id")).toBeNull();
     const body = await result(response);
     expect(body.result?.protocolVersion).toBe("2025-11-25");
-    expect(body.result?.serverInfo).toEqual({ name: "gridline", version: MCP_VERSION });
+    expect(body.result?.serverInfo).toEqual({ name: "gridline", title: "Basegrad", version: MCP_VERSION });
     expect(String(body.result?.instructions)).toContain("Authorization: Bearer");
     expect(seen).toEqual([]);
   });

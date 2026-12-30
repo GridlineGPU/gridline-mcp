@@ -170,7 +170,7 @@ describe("published package shape", () => {
   test("the README has install config for Claude Code, Cursor and Claude Desktop", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).toContain("### Claude Code");
-    expect(readme).toContain("claude mcp add gridline");
+    expect(readme).toContain("claude mcp add basegrad");
     expect(readme).toContain("### Cursor");
     expect(readme).toContain("~/.cursor/mcp.json");
     expect(readme).toContain("### Claude Desktop");
