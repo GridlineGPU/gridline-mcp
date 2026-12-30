@@ -313,7 +313,7 @@ describe("login", () => {
     });
     expect(opened).toEqual([`${ORIGIN}/cli/auth?user_code=62BF-4F54-ADA9-D152-92AE`]);
     expect(fake.calls[0]?.body).toEqual({
-      client_name: "Gridline MCP server",
+      client_name: "Basegrad MCP server",
       scopes: ["read", "auth:write"],
     });
 
@@ -544,7 +544,7 @@ describe("a key path that is already in use", () => {
       message: `${file} ${why}, so it was left alone and no new key was saved. Move it and try again, or set GRIDLINE_API_TOKEN_FILE in this server's settings to another path, such as ~/.config/gridline/mcp-token, and restart the server.`,
     },
   });
-  const NOT_A_KEY = "doesn't hold a Gridline key";
+  const NOT_A_KEY = "doesn't hold a Basegrad key";
   const unreadable = process.getuid?.() === 0 ? NOT_A_KEY : "can't be read";
 
   for (const [name, put, why] of [
@@ -675,7 +675,7 @@ test("when the login site and the API differ, login answers as it did before the
         token_file: tokenFile,
         expires_at: "2099-02-18T00:00:00.000Z",
         message:
-          "Logged in. Gridline tools now use the new API key; it is saved privately for the Python SDK too.",
+          "Logged in. Basegrad tools now use the new API key; it is saved privately for the Python SDK too.",
       });
     expect(fake.checks).toEqual([]);
   }
@@ -704,7 +704,7 @@ test("a refused login says what to do next, and keeps its error code", async () 
       "/device",
       503,
       "temporarily_unavailable",
-      "Gridline's server had a problem. Wait a minute, then call login again.",
+      "Basegrad's server had a problem. Wait a minute, then call login again.",
     ],
   ] as const) {
     const fake = fakeAuth({ refuse: { [path]: Response.json({ error: code }, { status }) } });

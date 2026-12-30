@@ -103,7 +103,7 @@ function startError(thrown: unknown, key: string, start: PaidStart): GridlineApi
     );
   if (error.status >= 300 && error.status < 400)
     return unsure(
-      `Gridline answered with a redirect (HTTP ${error.status}), which was not followed.`,
+      `Basegrad answered with a redirect (HTTP ${error.status}), which was not followed.`,
     );
   const server = error.cause instanceof GridlineApiError ? error.cause : error;
   if (server.code === "idempotency_key_in_use")
@@ -126,6 +126,6 @@ function startError(thrown: unknown, key: string, start: PaidStart): GridlineApi
   return unsure(
     error.status < 500
       ? sentence(error.message)
-      : `Gridline request failed: HTTP ${error.status}.${error.reason === null ? "" : ` The server said: "${error.reason}"${sentence(error.reason).slice(error.reason.length)}`}`,
+      : `Basegrad request failed: HTTP ${error.status}.${error.reason === null ? "" : ` The server said: "${error.reason}"${sentence(error.reason).slice(error.reason.length)}`}`,
   );
 }

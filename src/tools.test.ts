@@ -73,12 +73,12 @@ describe("tool limits and spend guidance", () => {
 
   test("a distillation cap below the full price means fewer rows, in task_create's words", () => {
     const words =
-      "If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.";
+      "If spend_cap_usd is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.";
     for (const { description } of [tool("create_distillation"), TASK_CREATE_TOOL])
       expect(description).toContain(words);
     expect(tool("create_distillation").inputSchema.spend_cap_usd).toHaveProperty(
       "description",
-      "If this is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
+      "If this is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
     );
   });
 
@@ -98,10 +98,10 @@ describe("tool limits and spend guidance", () => {
   test("the label is stored on the job and the price comes from a quote or pricing", () => {
     expect(tool("create_fine_tune").inputSchema.suffix).toHaveProperty(
       "description",
-      "A short label saved on the job. Gridline leaves it out of the model name.",
+      "A short label saved on the job. Basegrad leaves it out of the model name.",
     );
     expect(SPEND_GUARD_MESSAGE).not.toContain("list_models");
-    expect(SPEND_GUARD_MESSAGE).toContain("https://gridlinegpu.com/pricing");
+    expect(SPEND_GUARD_MESSAGE).toContain("https://basegrad.com/pricing");
     expect(SPEND_GUARD_MESSAGE).toContain("dry_run");
   });
 });
@@ -293,7 +293,7 @@ describe("local result files", () => {
           overwrite: true,
         });
         expect(parse(result).error.message).toBe(
-          "Choose a different output path. Gridline can replace only a regular file.",
+          "Choose a different output path. Basegrad can replace only a regular file.",
         );
       }
       expect(calls).toHaveLength(0);
@@ -374,7 +374,7 @@ describe("tool catalogue", () => {
       const t = tool(name);
       expect(t.description).toContain("Costs credit");
       expect(t.description).toContain("confirm_spend: true");
-      expect(t.description).toContain("https://gridlinegpu.com/pricing");
+      expect(t.description).toContain("https://basegrad.com/pricing");
       expect(Object.keys(t.inputSchema)).toContain("confirm_spend");
     }
     for (const t of TOOLS.filter((x) => !x.spends))

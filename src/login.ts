@@ -13,7 +13,7 @@ export const DEFAULT_AUTH_URL = "https://gridlinegpu.com";
 export const LOGIN_TOOL_NAME = "login";
 export const LOGIN_TOKEN_DAYS = 90;
 const AUTH_PATH = "/api/cli-auth";
-const CLIENT_NAME = "Gridline MCP server";
+const CLIENT_NAME = "Basegrad MCP server";
 const KEY = /^gla_[A-Za-z0-9_-]{43}$/;
 const MAX_WAIT_SECONDS = 120;
 
@@ -130,7 +130,7 @@ async function savedText(path: string, kind: "key" | "expiry"): Promise<string |
   const info = await lstat(path).catch(missing);
   if (info === null) return null;
   if (!info.isFile()) throw leftAlone(path, "is not a regular file");
-  const why = kind === "key" ? "doesn't hold a Gridline key" : "doesn't hold a key's expiry date";
+  const why = kind === "key" ? "doesn't hold a Basegrad key" : "doesn't hold a key's expiry date";
   if (info.size > (kind === "key" ? 256 : 64)) throw leftAlone(path, why);
   const text = (await readFile(path, "utf8").catch(missing))?.trim();
   if (text === undefined) return null;
@@ -433,7 +433,7 @@ export function createLogin(options: LoginOptions): LoginController {
     if (code === "rate_limited")
       return "Too many tries. Wait a few minutes, then call login again.";
     if (code === "temporarily_unavailable")
-      return "Gridline's server had a problem. Wait a minute, then call login again.";
+      return "Basegrad's server had a problem. Wait a minute, then call login again.";
     return fallback;
   }
 
@@ -598,7 +598,7 @@ export function createLogin(options: LoginOptions): LoginController {
         token_file: options.tokenFile,
         expires_at: state.outcome.expiresAt,
         message:
-          "Logged in. Gridline tools now use the new API key; it is saved privately for the Python SDK too.",
+          "Logged in. Basegrad tools now use the new API key; it is saved privately for the Python SDK too.",
       };
     if (state.outcome && !state.outcome.ok)
       return {
@@ -611,7 +611,7 @@ export function createLogin(options: LoginOptions): LoginController {
       user_code: state.userCode,
       expires_in_seconds: Math.max(0, Math.round((state.expiresAt - now()) / 1000)),
       message:
-        "Ask the user to open verification_url, sign in (or sign up) to Gridline, check that the page shows user_code, and click Approve. Then call login again (it waits up to wait_seconds for the approval).",
+        "Ask the user to open verification_url, sign in (or sign up) to Basegrad, check that the page shows user_code, and click Approve. Then call login again (it waits up to wait_seconds for the approval).",
     };
   }
 

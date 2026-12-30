@@ -19,7 +19,7 @@ export type GridlineConfig = Readonly<{
 }>;
 
 export const NOT_LOGGED_IN_MESSAGE =
-  "Not logged in to Gridline. Call the login tool and ask the user to approve in the browser (or run `gridline login`, or set GRIDLINE_TOKEN), then retry.";
+  "Not logged in to Basegrad. Call the login tool and ask the user to approve in the browser (or run `gridline login`, or set GRIDLINE_TOKEN), then retry.";
 
 type Env = Readonly<Record<string, string | undefined>>;
 

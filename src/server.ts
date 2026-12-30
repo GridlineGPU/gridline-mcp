@@ -20,17 +20,17 @@ export const LOCAL_TOOLS: readonly ToolDef[] = Object.freeze(
 );
 
 const INSTRUCTIONS =
-  "Gridline: managed fine-tuning, evals and batch inference on open models through an OpenAI-compatible API. " +
+  "Basegrad: managed fine-tuning, evals and batch inference on open models through an OpenAI-compatible API. " +
   "A typical loop: upload_file (training data) → create_fine_tune (dry_run first) → poll get_fine_tune → create_eval + create_eval_run (dry_run first) comparing the base and the ft: model → create_batch on the ft: model → download_results. " +
   "To improve it: compare_fine_tune (dry_run first) reads a job against its base on its held-out rows; to start the next version, upload_file the reviewed rows and create_fine_tune with model set to your ft: model. " +
   "Distillation is one call: upload_file (prompts, purpose batch) → create_distillation (dry_run first; student_system bakes a shorter prompt into the student) → poll get_distillation. " +
   "A task trains a small model for one repetitive job: task_create on a prompts file (upload_file, purpose batch) or a dataset (POST /datasets over HTTP, see the tasks guide; datasets_list shows yours) → dry_run first, then spend_cap_usd and confirm_spend → poll task_version_get → create_batch on its fine_tuned_model; task_improve quotes the next version. " +
   "Tools that spend credit (create_fine_tune, create_batch, create_eval_run, create_distillation, task_create, compare_fine_tune) need confirm_spend: true; check the quote (dry_run) or the price first and tell the user what it will cost. " +
   "If one of these calls times out or its answer is lost, the job may have started: check list_batches, list_fine_tunes, list_eval_runs, list_distillations, task_list or get_fine_tune_comparison before you send it again. " +
-  "If a tool answers not_logged_in: for a user with no Gridline account, show them the terms and get consent, call signup, call signup again with their emailed code, then add_credit for a payment link; for an existing account, call login: show the user its verification_url and user_code, wait for them to approve in the browser, then call login again until it answers logged_in.";
+  "If a tool answers not_logged_in: for a user with no Basegrad account, show them the terms and get consent, call signup, call signup again with their emailed code, then add_credit for a payment link; for an existing account, call login: show the user its verification_url and user_code, wait for them to approve in the browser, then call login again until it answers logged_in.";
 
 const LOGIN_DESCRIPTION =
-  "Log in to Gridline through the user's browser when no API key is set (a tool answered not_logged_in) or the saved key stopped working (a tool answered 401). " +
+  "Log in to Basegrad through the user's browser when no API key is set (a tool answered not_logged_in) or the saved key stopped working (a tool answered 401). " +
   "The first call starts the login and returns verification_url and user_code: show both to the user and ask them to open the URL, sign in or sign up, check the code matches and click Approve. " +
   "Call login again to wait for the approval (up to wait_seconds); it answers logged_in once the key is saved. " +
   "The key is stored privately on this machine (the same file `gridline login` uses) and is never shown. Free: no charge.";
@@ -44,7 +44,7 @@ export function createServer(
   options: ServerOptions = {},
 ): McpServer {
   const server = new McpServer(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    { name: SERVER_NAME, title: "Basegrad", version: SERVER_VERSION },
     { instructions: options.instructions ?? INSTRUCTIONS },
   );
   for (const tool of options.tools ?? LOCAL_TOOLS)

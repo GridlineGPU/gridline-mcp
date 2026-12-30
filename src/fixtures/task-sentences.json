@@ -1,7 +1,7 @@
 {
   "both": {
     "Create a task": [],
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.": [
       "create_distillation"
     ],
     "The task: {\"instruction\", \"output\": {\"type\": \"label\" | \"json\" | \"text\", ...}}.": [],
@@ -11,7 +11,7 @@
     "Must be true unless dry_run is true.": [],
     "Idempotency-Key to send with a paid start: 1 to 128 characters, letters, digits and - _ . : ~ + / =. Leave it out to send a new one. If the answer is lost, check for what may have started before you send it again, even with the same key.": [],
     "This request started no billed version.": [],
-    "Gridline answered with a redirect (HTTP <status>), which was not followed. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
+    "Basegrad answered with a redirect (HTTP <status>), which was not followed. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
       "task_list"
     ],
     "Invalid response shape. A billed version may have started; check task_list for a new task before retrying. It can take a few minutes to appear there, and a retry can bill another one. This request used Idempotency-Key <key>.": [
@@ -39,46 +39,46 @@
       "task_improve"
     ],
     "The last_id of the page before.": [],
-    "Gridline refused the request (HTTP <status>, invalid_request): The server refused the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
-    "Gridline refused the request (HTTP <status>, invalid_value): The server refused a value in the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
-    "Gridline refused the request (HTTP <status>, not_found): Not found: no such task or version for this account, or the task API is not switched on for it.": [],
-    "Gridline refused the request (HTTP <status>, invalid_state): The task or version is in a state that does not allow this (for example a version still running, one that is not promotable, or a frozen held-out dataset that expired).": [],
-    "Gridline refused the request (HTTP <status>, rate_limit_exceeded): A limit was reached (too many requests, tasks or running jobs). Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
-    "Gridline refused the request (HTTP <status>, limit_exceeded): A limit was reached. Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
-    "Gridline refused the request (HTTP <status>, spend_cap_exceeded): This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.": [
+    "Basegrad refused the request (HTTP <status>, invalid_request): The server refused the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_value): The server refused a value in the request. Check name, spec, data, options, metadata and spend_cap_usd against the docs; its message is not shown because it can quote your input.": [],
+    "Basegrad refused the request (HTTP <status>, not_found): Not found: no such task or version for this account, or the task API is not switched on for it.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_state): The task or version is in a state that does not allow this (for example a version still running, one that is not promotable, or a frozen held-out dataset that expired).": [],
+    "Basegrad refused the request (HTTP <status>, rate_limit_exceeded): A limit was reached (too many requests, tasks or running jobs). Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
+    "Basegrad refused the request (HTTP <status>, limit_exceeded): A limit was reached. Wait and retry; nothing here tells you which limit, so look before removing anything.": [],
+    "Basegrad refused the request (HTTP <status>, spend_cap_exceeded): This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.": [
       "task_create"
     ],
-    "Gridline refused the request (HTTP <status>, insufficient_quota): Not enough credit for this job.": [],
-    "Gridline refused the request (HTTP <status>, permission_denied): This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.": [],
-    "Gridline refused the request (HTTP <status>, insufficient_permissions): This key may not do that.": [],
-    "Gridline refused the request (HTTP <status>, server_error): The server could not complete the request; retry later.": [],
-    "Gridline refused the request (HTTP <status>, service_unavailable): The server could not complete the request; retry later.": [],
-    "Gridline refused the request (HTTP <status>, price_unpublished): The teacher or student model is not available for this job.": [],
-    "Gridline refused the request (HTTP <status>, model_not_found): The teacher or student model is not available for this job.": [],
-    "Gridline refused the request (HTTP <status>, model_retired): The teacher or student model is retired for new jobs. Choose a supported model.": [],
-    "Gridline refused the request (HTTP <status>, model_not_available): The teacher or student model is not available for this job.": [],
-    "Gridline refused the request (HTTP <status>, job_too_large): The request or job is too large.": [],
-    "Gridline refused the request (HTTP <status>, request_too_large): The request or job is too large.": [],
-    "Gridline refused the request (HTTP <status>, file_too_large): The request or job is too large.": [],
-    "Gridline refused the request (HTTP <status>, invalid_file_format): The prompts file or dataset is not usable: check its format and that it leaves enough training rows after the validation split, then upload it again.": [],
-    "Gridline refused the request (HTTP <status>, storage_limit_exceeded): The account's storage limit was reached; free storage you no longer need, then retry.": [],
-    "Gridline refused the request (HTTP <status>, limit_unenforceable): A limit could not be enforced for this request; retry later or lower the job's size.": [],
-    "Gridline refused the request (HTTP <status>, adapter_invalid): The trained adapter could not be used; contact support with the task and version.": [],
-    "Gridline refused the request (HTTP <status>, context_length_exceeded): A prompt is longer than the model's context; shorten the prompts or the instruction.": [],
-    "Gridline refused the request (HTTP <status>, placement_unavailable): No capacity is available for this job right now; retry later.": [],
-    "Gridline refused the request (HTTP <status>, unsupported_version): This request needs a newer client or API version.": [],
-    "Gridline refused the request (HTTP <status>, permission_denied): This key may not do that.": [],
-    "Gridline refused the request (HTTP <status>, invalid_request): teacher is a model id.": [],
-    "Gridline refused the request (HTTP <status>, invalid_request): teacher is required: send a model id. GET /v1/models lists the models for this account.": [],
-    "Gridline refused the request (HTTP <status>, invalid_request): No teacher was named and 3 rows of this dataset have no label. Name a teacher to answer them, or send a fully labelled dataset.": [],
+    "Basegrad refused the request (HTTP <status>, insufficient_quota): Not enough credit for this job.": [],
+    "Basegrad refused the request (HTTP <status>, permission_denied): This account can't do that yet. Verify your email, then check https://basegrad.com/get-started. Add credit if it asks you to, or contact support if access is blocked.": [],
+    "Basegrad refused the request (HTTP <status>, insufficient_permissions): This key may not do that.": [],
+    "Basegrad refused the request (HTTP <status>, server_error): The server could not complete the request; retry later.": [],
+    "Basegrad refused the request (HTTP <status>, service_unavailable): The server could not complete the request; retry later.": [],
+    "Basegrad refused the request (HTTP <status>, price_unpublished): The teacher or student model is not available for this job.": [],
+    "Basegrad refused the request (HTTP <status>, model_not_found): The teacher or student model is not available for this job.": [],
+    "Basegrad refused the request (HTTP <status>, model_retired): The teacher or student model is retired for new jobs. Choose a supported model.": [],
+    "Basegrad refused the request (HTTP <status>, model_not_available): The teacher or student model is not available for this job.": [],
+    "Basegrad refused the request (HTTP <status>, job_too_large): The request or job is too large.": [],
+    "Basegrad refused the request (HTTP <status>, request_too_large): The request or job is too large.": [],
+    "Basegrad refused the request (HTTP <status>, file_too_large): The request or job is too large.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_file_format): The prompts file or dataset is not usable: check its format and that it leaves enough training rows after the validation split, then upload it again.": [],
+    "Basegrad refused the request (HTTP <status>, storage_limit_exceeded): The account's storage limit was reached; free storage you no longer need, then retry.": [],
+    "Basegrad refused the request (HTTP <status>, limit_unenforceable): A limit could not be enforced for this request; retry later or lower the job's size.": [],
+    "Basegrad refused the request (HTTP <status>, adapter_invalid): The trained adapter could not be used; contact support with the task and version.": [],
+    "Basegrad refused the request (HTTP <status>, context_length_exceeded): A prompt is longer than the model's context; shorten the prompts or the instruction.": [],
+    "Basegrad refused the request (HTTP <status>, placement_unavailable): No capacity is available for this job right now; retry later.": [],
+    "Basegrad refused the request (HTTP <status>, unsupported_version): This request needs a newer client or API version.": [],
+    "Basegrad refused the request (HTTP <status>, permission_denied): This key may not do that.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_request): teacher is a model id.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_request): teacher is required: send a model id. GET /v1/models lists the models for this account.": [],
+    "Basegrad refused the request (HTTP <status>, invalid_request): No teacher was named and 3 rows of this dataset have no label. Name a teacher to answer them, or send a fully labelled dataset.": [],
     "The API answered with a body that is not JSON.": [],
     "Request failed: no route": [],
     "Task <task> version 1 (job <job>) is failed.": [],
     "Task <task> version 1 (job <job>) is cancelled.": [],
-    "Task <task> version 1 waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/<job>/review.": [],
+    "Task <task> version 1 waits for your review. Read the sample and choose Continue or Stop at https://basegrad.com/dashboard/jobs/<job>/review.": [],
     "Task <task> version 1 (job <job>): the teacher check advised stopping. Decide with POST /distillation/jobs/<job>/teacher_check.": [],
     "Task <task> version 1 (job <job>) has a status this tool does not know.": [],
-    "This call can spend credit. If the tool supports dry_run, set it to true first for a quote. Otherwise, check the price at https://gridlinegpu.com/pricing. To accept the cost, call again with confirm_spend: true.": [],
+    "This call can spend credit. If the tool supports dry_run, set it to true first for a quote. Otherwise, check the price at https://basegrad.com/pricing. To accept the cost, call again with confirm_spend: true.": [],
     "task_create starts a paid version. Send dry_run: true to see its quote, then spend_cap_usd (at least the quote's max_total_usd) to run it.": [
       "task_create"
     ],
@@ -92,13 +92,13 @@
       "list_distillations",
       "cancel_distillation"
     ],
-    "task_create asked for a quote only, but Gridline answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+    "task_create asked for a quote only, but Basegrad answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
       "task_create",
       "get_distillation",
       "task_version_get",
       "cancel_distillation"
     ],
-    "task_create asked for a quote only, but Gridline answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+    "task_create asked for a quote only, but Basegrad answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
       "task_create",
       "list_distillations",
       "task_list",
@@ -107,7 +107,7 @@
     "The task.dry_run quote has no valid cost ceiling (version.max_total_usd, US dollars as a decimal string), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
       "task_create"
     ],
-    "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.": [],
+    "This quote exceeds spend_cap_usd. Basegrad would refuse to start training with this cap. No job started.": [],
     "The task.dry_run quote does not carry the name you sent (name), so it cannot be used. It is marked as a dry run, so it started no job. Run task_create with dry_run: true again with the same inputs; this tool does not retry on its own.": [
       "task_create"
     ],
@@ -118,13 +118,13 @@
       "list_distillations",
       "cancel_distillation"
     ],
-    "task_improve asked for a quote only, but Gridline answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+    "task_improve asked for a quote only, but Basegrad answered with a started job (task <task>, version 1, job <job>, status succeeded). It may be billed. Check it with get_distillation (id <job>) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
       "task_improve",
       "get_distillation",
       "task_version_get",
       "cancel_distillation"
     ],
-    "task_improve asked for a quote only, but Gridline answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
+    "task_improve asked for a quote only, but Basegrad answered with a started job (task ?, version ?, job ?). It may be billed. Find the job with list_distillations or task_list, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.": [
       "task_improve",
       "list_distillations",
       "task_list",
@@ -289,12 +289,12 @@
     ]
   },
   "hosted": {
-    "Gridline refused the request (HTTP <status>, invalid_api_key): This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://gridlinegpu.com/dashboard/tokens.": [],
-    "No Gridline API key on this request. Send it as the header Authorization: Bearer <key> (create one at https://gridlinegpu.com/dashboard/tokens), then retry.": []
+    "Basegrad refused the request (HTTP <status>, invalid_api_key): This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://basegrad.com/dashboard/tokens.": [],
+    "No Basegrad API key on this request. Send it as the header Authorization: Bearer <key> (create one at https://basegrad.com/dashboard/tokens), then retry.": []
   },
   "packaged": {
-    "Gridline refused the request (HTTP <status>, invalid_api_key): Not logged in, or the key is not valid: log in again (gridline login).": [],
-    "Not logged in to Gridline. Call login (existing account) or signup (new account), then retry.": [
+    "Basegrad refused the request (HTTP <status>, invalid_api_key): Not logged in, or the key is not valid: log in again (gridline login).": [],
+    "Not logged in to Basegrad. Call login (existing account) or signup (new account), then retry.": [
       "login",
       "signup"
     ]

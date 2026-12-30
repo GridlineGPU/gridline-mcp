@@ -289,7 +289,7 @@ describe.each(SERVERS)("unknown inputs on the %s server", (_, open) => {
       expect(reply.version?.max_total_usd).toBe("5.000001");
       expect(reply.version.within_cap).toBe(false);
       expect(reply.spend_cap_warning).toBe(
-        "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.",
+        "This quote exceeds spend_cap_usd. Basegrad would refuse to start training with this cap. No job started.",
       );
     }
     expect(bodies).toHaveLength(2);
@@ -334,7 +334,7 @@ describe.each(SERVERS)("unknown inputs on the %s server", (_, open) => {
       properties: { capacity_wait_hours: { description?: string } };
     };
     expect(schema.properties.capacity_wait_hours.description).toContain(
-      "only Gridline test accounts",
+      "only Basegrad test accounts",
     );
   });
 
@@ -390,7 +390,7 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
     ] as const) {
       const text = await call(name, args);
       expect(text).toContain(
-        "This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
+        "This account can't do that yet. Verify your email, then check https://basegrad.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
       );
       expect(text).not.toContain("This key");
       expect(text).not.toContain("SECRET");
@@ -425,7 +425,7 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
     const { call } = await answering(FX.versions.awaiting_review);
     const { action } = JSON.parse(await call("task_version_get", { task_id: TASK, number: 1 }));
     expect(action).toBe(
-      `Task ${TASK} version 1 waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/${FX.ids.job}/review.`,
+      `Task ${TASK} version 1 waits for your review. Read the sample and choose Continue or Stop at https://basegrad.com/dashboard/jobs/${FX.ids.job}/review.`,
     );
   });
 
@@ -434,9 +434,9 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
       const { call } = await refused(401, code, "SECRET");
       const { message } = JSON.parse(await call("task_list", {})).error;
       expect(message).toBe(
-        `Gridline refused the request (HTTP 401, invalid_api_key): ${
+        `Basegrad refused the request (HTTP 401, invalid_api_key): ${
           kind === "hosted"
-            ? "This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://gridlinegpu.com/dashboard/tokens."
+            ? "This API key was not accepted. Check the key in the Authorization: Bearer header, or create one at https://basegrad.com/dashboard/tokens."
             : TASK_REFUSAL_MESSAGES.invalid_api_key
         }`,
       );
@@ -461,9 +461,9 @@ describe.each(SERVERS)("the next step a task tool names, %s server", (kind, open
           message:
             name === "task_create"
               ? expect.stringMatching(
-                  /^Gridline answered with a redirect \(HTTP 307\), which was not followed\. A billed version may have started; check task_list for a new task before retrying\./,
+                  /^Basegrad answered with a redirect \(HTTP 307\), which was not followed\. A billed version may have started; check task_list for a new task before retrying\./,
                 )
-              : "Gridline refused the request (HTTP 307, server_error): The server could not complete the request; retry later.",
+              : "Basegrad refused the request (HTTP 307, server_error): The server could not complete the request; retry later.",
           status: 307,
           code: "server_error",
           param: null,
@@ -1326,14 +1326,14 @@ describe("a quote is bound to its request", () => {
     const improved = await improve(FX.improved_task);
     expect(improved.error).toEqual({
       code: "quote_started_job",
-      message: `task_improve asked for a quote only, but Gridline answered with a started job (task ${TASK}, version 2, job ${FX.ids.job}, status queued). It may be billed. Check it with get_distillation (id ${FX.ids.job}) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.`,
+      message: `task_improve asked for a quote only, but Basegrad answered with a started job (task ${TASK}, version 2, job ${FX.ids.job}, status queued). It may be billed. Check it with get_distillation (id ${FX.ids.job}) or task_version_get, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.`,
       status: 502,
       param: null,
       type: null,
     });
     const created = await create(FX.task);
     expect(created.error?.message).toContain(
-      `task_create asked for a quote only, but Gridline answered with a started job (task ${TASK}, version 1, job ${FX.ids.job}, status succeeded).`,
+      `task_create asked for a quote only, but Basegrad answered with a started job (task ${TASK}, version 1, job ${FX.ids.job}, status succeeded).`,
     );
     const secret: string = FX.secret;
     const hybrids: [Promise<{ error: Shown; calls: unknown[] }>, string][] = [
@@ -1481,7 +1481,7 @@ describe("no teacher for a fully labelled dataset", () => {
     const counted =
       "No teacher was named and 30 rows of this dataset have no label. Name a teacher to answer them, or send a fully labelled dataset.";
     const secret: string = FX.secret;
-    const prefix = "Gridline refused the request (HTTP 400, invalid_request): ";
+    const prefix = "Basegrad refused the request (HTTP 400, invalid_request): ";
     const fixed = `${prefix}${TASK_REFUSAL_MESSAGES.invalid_request}`;
     const { teacher: _file, ...fileNoTeacher } = createArgs();
     const cases: [Record<string, unknown>, string, string, string][] = [

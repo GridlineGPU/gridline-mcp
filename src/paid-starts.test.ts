@@ -225,7 +225,7 @@ const transport = (message: string, code: string, nested = true) =>
     ? new TypeError(message, { cause: Object.assign(new Error(code), { code }) })
     : Object.assign(new Error(message), { code });
 
-const HTTP = (status: number) => `Gridline request failed: HTTP ${status}.`;
+const HTTP = (status: number) => `Basegrad request failed: HTTP ${status}.`;
 const LOST: Record<string, [() => Answer, string]> = {
   "dropped connection": [
     () => transport("fetch failed", "UND_ERR_SOCKET"),
@@ -463,7 +463,7 @@ describe.each(CASES)("over a real connection, %s server: %s", (kind, name, start
         expect(JSON.parse(text).error).toMatchObject({
           status,
           message: lostText(
-            `Gridline answered with a redirect (HTTP ${status}), which was not followed.`,
+            `Basegrad answered with a redirect (HTTP ${status}), which was not followed.`,
             start,
             KEY,
           ),

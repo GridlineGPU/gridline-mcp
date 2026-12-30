@@ -1,0 +1,17 @@
+{
+  "name": "basegrad",
+  "version": "0.1.15",
+  "description": "Turn the work you do most into a small model you own that continuously improves.",
+  "author": {
+    "name": "Basegrad"
+  },
+  "homepage": "https://basegrad.com/docs/mcp",
+  "repository": "https://github.com/GridlineGPU/gridline-mcp",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "post-training",
+    "evals",
+    "open-models"
+  ]
+}
