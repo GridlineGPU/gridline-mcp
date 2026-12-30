@@ -120,7 +120,7 @@ export const TASK_REFUSAL_MESSAGES: Record<string, string> = {
 };
 const MCP_REFUSAL_MESSAGES: Record<string, string> = {
   permission_denied:
-    "This account can't do that yet. Verify your email, then check https://gridlinegpu.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
+    "This account can't do that yet. Verify your email, then check https://basegrad.com/get-started. Add credit if it asks you to, or contact support if access is blocked.",
   spend_cap_exceeded:
     "This job can cost more than spend_cap_usd. Get a quote without spend_cap_usd (dry_run: true for task_create), then set the cap to at least version.max_total_usd.",
 };
@@ -188,7 +188,7 @@ function safeParam(param: string | null): string | null {
 }
 
 export const TASK_NOT_LOGGED_IN =
-  "Not logged in to Gridline. Call login (existing account) or signup (new account), then retry.";
+  "Not logged in to Basegrad. Call login (existing account) or signup (new account), then retry.";
 const TEACHER_REQUIRED =
   "teacher is required: send a model id. GET /v1/models lists the models for this account.";
 const UNLABELLED =
@@ -200,7 +200,7 @@ export function fixedRefusal(
 ): GridlineApiError {
   if (error.status >= 300 && error.status < 400)
     return new GridlineApiError(
-      `Gridline refused the request (HTTP ${error.status}, server_error): ${TASK_REFUSAL_MESSAGES.server_error}`,
+      `Basegrad refused the request (HTTP ${error.status}, server_error): ${TASK_REFUSAL_MESSAGES.server_error}`,
       error.status,
       { code: "server_error" },
     );
@@ -226,7 +226,7 @@ export function fixedRefusal(
         (known ? MCP_REFUSAL_MESSAGES[code] : undefined) ??
         TASK_REFUSAL_MESSAGES[code]);
   return new GridlineApiError(
-    `Gridline refused the request (HTTP ${error.status}, ${code}): ${shown}`,
+    `Basegrad refused the request (HTTP ${error.status}, ${code}): ${shown}`,
     error.status,
     { code, param: safeParam(error.param), cause: error },
   );
@@ -404,7 +404,7 @@ function judged(version: Record<string, unknown>): Record<string, unknown> {
       state,
       action:
         version.status === "awaiting_review"
-          ? `${task} waits for your review. Read the sample and choose Continue or Stop at https://gridlinegpu.com/dashboard/jobs/${job}/review.`
+          ? `${task} waits for your review. Read the sample and choose Continue or Stop at https://basegrad.com/dashboard/jobs/${job}/review.`
           : `${where}: the teacher check advised stopping. Decide with POST /distillation/jobs/${job}/teacher_check.`,
     };
   return {
@@ -454,7 +454,7 @@ function startedJob(answer: unknown, tool: string): GridlineApiError | null {
       ? "Find the job with list_distillations or task_list"
       : `Check it with get_distillation (id ${job}) or task_version_get`;
   return new GridlineApiError(
-    `${tool} asked for a quote only, but Gridline answered with a started job (task ${task ?? "?"}, version ${number}, job ${job ?? "?"}${shownStatus}). It may be billed. ${check}, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.`,
+    `${tool} asked for a quote only, but Basegrad answered with a started job (task ${task ?? "?"}, version ${number}, job ${job ?? "?"}${shownStatus}). It may be billed. ${check}, and cancel it with cancel_distillation if it should not run. Do not run the dry run again until you have checked.`,
     502,
     { code: "quote_started_job" },
   );
@@ -534,7 +534,7 @@ function boundQuote(
     return {
       ...top,
       spend_cap_warning:
-        "This quote exceeds spend_cap_usd. Gridline would refuse to start training with this cap. No job started.",
+        "This quote exceeds spend_cap_usd. Basegrad would refuse to start training with this cap. No job started.",
     };
   return top;
 }
@@ -556,7 +556,7 @@ export const TASK_CREATE_TOOL: ToolDef = taskTool({
   name: "task_create",
   title: "Create a task",
   description:
-    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
+    "Create a task and its first version: a distillation job on your prompts file or dataset, billed as create_distillation describes. dry_run: true returns the task.dry_run quote and creates nothing. If spend_cap_usd is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price. Requires spend_cap_usd and confirm_spend: true unless dry_run is true. Returns the task object; its latest_version carries the job id and status.",
   spends: true,
   readOnly: false,
   inputSchema: {

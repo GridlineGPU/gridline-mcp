@@ -22,12 +22,12 @@ export type ToolDef = Readonly<{
   run: (client: GridlineClient, args: Record<string, unknown>) => Promise<unknown>;
 }>;
 
-export const PRICING_URL = "https://gridlinegpu.com/pricing";
+export const PRICING_URL = "https://basegrad.com/pricing";
 
-const COST_FINE_TUNE = `Costs credit: a fine-tune is charged per 1M trained tokens (training tokens × epochs) at the base model's published fine-tuning price, with the per-job minimum (${PRICING_URL}). When the job starts, its maximum possible cost is held from your credit and the unused part is returned when it ends; a job your credit cannot cover does not start (insufficient_quota). The created job object carries Gridline's quote (an upper bound). Jobs stopped by a platform fault or the time limit are not charged.`;
+const COST_FINE_TUNE = `Costs credit: a fine-tune is charged per 1M trained tokens (training tokens × epochs) at the base model's published fine-tuning price, with the per-job minimum (${PRICING_URL}). When the job starts, its maximum possible cost is held from your credit and the unused part is returned when it ends; a job your credit cannot cover does not start (insufficient_quota). The created job object carries Basegrad's quote (an upper bound). Jobs stopped by a platform fault or the time limit are not charged.`;
 const COST_BATCH = `Costs credit: a batch is charged per 1M input and output tokens at the model's published batch price, and at least the model's per-batch minimum (${PRICING_URL}). A batch whose upper bound your credit cannot cover is refused before it runs. A "72h" batch first waits up to 48 hours for a top-up.`;
 const COST_EVAL_RUN = `Costs credit unless dry_run is true: an eval run is billed as ordinary batches at published batch prices, each at least its model's per-batch minimum (${PRICING_URL}). A run that only uses string_check and text_similarity on a file's own answers creates no batch and costs nothing. Send dry_run: true first to get the quote.`;
-const COST_DISTILLATION = `Costs credit unless dry_run is true: a distillation job runs three stages, each billed as the ordinary batch or fine-tune it is: the teacher's batch over your prompts (batch price, per-batch minimum), the student fine-tune (per trained token, per-job minimum) and, unless run_student_batch is false, a student batch over the held-out prompts (${PRICING_URL}). Send dry_run: true first: it returns the quote (object distillation.quote, with max_total_usd, the sum of each stage's maximum, and each stage's bound) and creates nothing. If spend_cap_usd is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.`;
+const COST_DISTILLATION = `Costs credit unless dry_run is true: a distillation job runs three stages, each billed as the ordinary batch or fine-tune it is: the teacher's batch over your prompts (batch price, per-batch minimum), the student fine-tune (per trained token, per-job minimum) and, unless run_student_batch is false, a student batch over the held-out prompts (${PRICING_URL}). Send dry_run: true first: it returns the quote (object distillation.quote, with max_total_usd, the sum of each stage's maximum, and each stage's bound) and creates nothing. If spend_cap_usd is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded). A dry run with a cap does the same, so leave the cap out to see the full price.`;
 const FREE = "Free: no charge.";
 
 export const STUDENT_SYSTEM_BYTES = 2_048;
@@ -201,7 +201,7 @@ const TOOL_LIST: ToolDef[] = [
         .string()
         .max(64)
         .optional()
-        .describe("A short label saved on the job. Gridline leaves it out of the model name."),
+        .describe("A short label saved on the job. Basegrad leaves it out of the model name."),
       seed: z.number().int().optional(),
       metadata: stringMetadata.optional(),
       dry_run: z
@@ -268,7 +268,7 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "create_batch",
     title: "Create a batch",
-    description: `Run a batch (OpenAI's /batches shape) over an uploaded batch file on a base model or your ft: model. endpoint: "/v1/chat/completions" (default) or "/v1/embeddings". completion_window: "24h" (default) or Gridline's looser "72h". ${COST_BATCH} Requires confirm_spend: true.`,
+    description: `Run a batch (OpenAI's /batches shape) over an uploaded batch file on a base model or your ft: model. endpoint: "/v1/chat/completions" (default) or "/v1/embeddings". completion_window: "24h" (default) or Basegrad's looser "72h". ${COST_BATCH} Requires confirm_spend: true.`,
     spends: true,
     readOnly: false,
     inputSchema: {
@@ -425,7 +425,7 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "create_distillation",
     title: "Create a distillation job",
-    description: `Run one-call distillation (Gridline's /distillation/jobs): the teacher model answers your prompts in a batch, the answers become a fine-tuning file with held-out rows, the student base is fine-tuned on it, and (unless run_student_batch is false) the new ft: model answers the held-out prompts so you can compare it with the teacher. Give your prompts as prompts_file (a file id from upload_file, purpose "batch") or prompts (a local JSONL path this tool uploads first), not both; one prompt a line: {"messages": [...]} ending with the user's turn, or an OpenAI batch request line. Prompt baking: student_system trains the student on a shorter prompt than the teacher saw, so each request it serves later carries fewer input tokens. Omit it (or null) to keep the full prompt, "" to train with no system message, or text (at most ${STUDENT_SYSTEM_BYTES.toLocaleString("en-US")} bytes, not blank) as the student's short system line; the held-out student batch asks the same shorter prompt and the quote counts it. Unset options take the server's defaults. ${COST_DISTILLATION} Requires confirm_spend: true unless dry_run is true. Then poll get_distillation.`,
+    description: `Run one-call distillation (Basegrad's /distillation/jobs): the teacher model answers your prompts in a batch, the answers become a fine-tuning file with held-out rows, the student base is fine-tuned on it, and (unless run_student_batch is false) the new ft: model answers the held-out prompts so you can compare it with the teacher. Give your prompts as prompts_file (a file id from upload_file, purpose "batch") or prompts (a local JSONL path this tool uploads first), not both; one prompt a line: {"messages": [...]} ending with the user's turn, or an OpenAI batch request line. Prompt baking: student_system trains the student on a shorter prompt than the teacher saw, so each request it serves later carries fewer input tokens. Omit it (or null) to keep the full prompt, "" to train with no system message, or text (at most ${STUDENT_SYSTEM_BYTES.toLocaleString("en-US")} bytes, not blank) as the student's short system line; the held-out student batch asks the same shorter prompt and the quote counts it. Unset options take the server's defaults. ${COST_DISTILLATION} Requires confirm_spend: true unless dry_run is true. Then poll get_distillation.`,
     spends: true,
     readOnly: false,
     inputSchema: {
@@ -491,7 +491,7 @@ const TOOL_LIST: ToolDef[] = [
         .nullable()
         .optional()
         .describe(
-          "How many hours to wait for a GPU after a fine-tune cannot get one. This setting currently affects only Gridline test accounts.",
+          "How many hours to wait for a GPU after a fine-tune cannot get one. This setting currently affects only Basegrad test accounts.",
         ),
       spend_cap_usd: z
         .number()
@@ -499,7 +499,7 @@ const TOOL_LIST: ToolDef[] = [
         .max(10_000)
         .optional()
         .describe(
-          "If this is below the full price, Gridline trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
+          "If this is below the full price, Basegrad trains on fewer rows, or refuses the request when too few fit (spend_cap_exceeded).",
         ),
       metadata: stringMetadata.optional(),
       dry_run: z
@@ -612,7 +612,7 @@ const TOOL_LIST: ToolDef[] = [
   {
     name: "get_merged_file_url",
     title: "Merged weights download URL",
-    description: `Get a download URL for a path in files or serving_configs. A stored file's signed URL lasts 15 minutes and needs no credentials. For a generated config, requires_authorization is true: download from the Gridline API with your API key. ${FREE}`,
+    description: `Get a download URL for a path in files or serving_configs. A stored file's signed URL lasts 15 minutes and needs no credentials. For a generated config, requires_authorization is true: download from the Basegrad API with your API key. ${FREE}`,
     spends: false,
     readOnly: true,
     inputSchema: {

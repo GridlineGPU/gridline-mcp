@@ -20,7 +20,7 @@ async function checkOutput(path: string, overwrite: boolean) {
   if (file === null) return;
   if (!file.isFile() || (overwrite && file.nlink !== 1n))
     throw new GridlineApiError(
-      "Choose a different output path. Gridline can replace only a regular file.",
+      "Choose a different output path. Basegrad can replace only a regular file.",
       400,
       { param: "output_path" },
     );

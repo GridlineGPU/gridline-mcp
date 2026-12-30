@@ -324,7 +324,7 @@ describe("server card", () => {
     expect(card.name).toMatch(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
     expect(String(card.description).length).toBeLessThanOrEqual(100);
     expect(card.version).toBe(MCP_VERSION);
-    expect(card.websiteUrl).toBe("https://gridlinegpu.com/docs/mcp");
+    expect(card.websiteUrl).toBe("https://basegrad.com/docs/mcp");
     const [remote] = card.remotes as Array<{ type: string; url: string }>;
     expect(remote).toMatchObject({ type: "streamable-http", url: REMOTE_MCP_URL });
     for (const version of REMOTE_PROTOCOL_VERSIONS)

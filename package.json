@@ -1,10 +1,10 @@
 {
   "name": "@gridlinegpu/mcp",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Turn the work you do most into a small model you own that continuously improves.",
   "license": "MIT",
   "mcpName": "io.github.GridlineGPU/mcp",
-  "homepage": "https://gridlinegpu.com/docs/agents",
+  "homepage": "https://basegrad.com/docs/agents",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/GridlineGPU/gridline-mcp.git"

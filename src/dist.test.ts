@@ -138,7 +138,7 @@ describe("published package shape", () => {
     );
     expect(server.version).toBe(PKG.version);
     expect(server.description.length).toBeLessThanOrEqual(100);
-    expect(server.websiteUrl).toBe("https://gridlinegpu.com/docs/mcp");
+    expect(server.websiteUrl).toBe("https://basegrad.com/docs/mcp");
     expect(server.repository).toEqual({ url: REPO_URL, source: "github" });
     expect(PKG.repository).toEqual({ type: "git", url: `git+${REPO_URL}.git` });
     expect(server.packages).toHaveLength(1);
@@ -181,7 +181,7 @@ describe("published package shape", () => {
 
   test("no install config asks for a key inside a file", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-    expect(readme).not.toContain("<your Gridline API key>");
+    expect(readme).not.toContain("<your Basegrad API key>");
     expect(readme).toContain("Do not write your key in `.cursor/mcp.json`");
     const reference = ["$", "{env:GRIDLINE_TOKEN}"].join("");
     expect(readme).toContain(`"env": { "GRIDLINE_TOKEN": "${reference}" }`);
@@ -254,7 +254,7 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
         { GRIDLINE_BASE_URL: api.url.href },
       );
       expect(error).toMatchObject({ status: 404, code: "not_found" });
-      expect(error.message).toStartWith("Gridline refused the request (HTTP 404, not_found)");
+      expect(error.message).toStartWith("Basegrad refused the request (HTTP 404, not_found)");
     } finally {
       api.stop(true);
     }

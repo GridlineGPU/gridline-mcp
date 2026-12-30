@@ -1,27 +1,27 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.GridlineGPU/mcp",
-  "title": "Gridline",
+  "title": "Basegrad",
   "description": "Turn the work you do most into a small model you own that continuously improves.",
-  "websiteUrl": "https://gridlinegpu.com/docs/mcp",
+  "websiteUrl": "https://basegrad.com/docs/mcp",
   "repository": {
     "url": "https://github.com/GridlineGPU/gridline-mcp",
     "source": "github"
   },
-  "version": "0.1.14",
+  "version": "0.1.15",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@gridlinegpu/mcp",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
           "name": "GRIDLINE_TOKEN",
-          "description": "Your Gridline API key. Optional: without it the server uses the key `gridline login` saved, or its login tool asks you to approve in your browser.",
+          "description": "Your Basegrad API key. Optional: without it the server uses the key `gridline login` saved, or its login tool asks you to approve in your browser.",
           "isRequired": false,
           "isSecret": true,
           "format": "string"
@@ -43,14 +43,14 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Bearer followed by your Gridline API key (https://gridlinegpu.com/dashboard/tokens). Needed for every tool call; initialize and tools/list work without it.",
+          "description": "Bearer followed by your Basegrad API key (https://basegrad.com/dashboard/tokens). Needed for every tool call; initialize and tools/list work without it.",
           "isRequired": false,
           "isSecret": true,
           "format": "string",
           "value": "Bearer {api_key}",
           "variables": {
             "api_key": {
-              "description": "Your Gridline API key.",
+              "description": "Your Basegrad API key.",
               "isRequired": true,
               "isSecret": true
             }
