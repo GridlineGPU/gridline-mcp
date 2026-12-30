@@ -1,6 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient, type FetchLike } from "./client.ts";
-import { KEY_HEADER } from "./paid-start.ts";
+import { START_DEADLINE_MS } from "./paid-start.ts";
 import { REMOTE_TOOLS } from "./remote-tools.ts";
 import { createServer } from "./server.ts";
 import type { ToolDef } from "./tools.ts";
@@ -14,7 +14,7 @@ export const REMOTE_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
 ]);
 export const REMOTE_BODY_BYTES = 6 * 1_048_576;
 export const REMOTE_DEADLINE_MS = 60_000;
-export const REMOTE_START_DEADLINE_MS = 55_000;
+export const REMOTE_START_DEADLINE_MS = START_DEADLINE_MS;
 export const REGISTRY_NAME = "io.github.GridlineGPU/mcp";
 const KEYS_URL = "https://basegrad.com/dashboard/tokens";
 
@@ -124,31 +124,16 @@ export type RemoteOptions = Readonly<{
   tools?: readonly ToolDef[];
 }>;
 
-function limitStarts(fetch: FetchLike, ms: number): FetchLike {
-  return async (url, init) => {
-    if (!new Headers(init?.headers).has(KEY_HEADER)) return fetch(url, init);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`The request took longer than ${ms / 1000} s.`)),
-        ms,
-      );
-    });
-    try {
-      return await Promise.race([fetch(url, init), late]);
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-}
-
 export function createRemoteHandler(
   options: RemoteOptions,
 ): (request: Request) => Promise<Response> {
   const deadlineMs = options.deadlineMs ?? REMOTE_DEADLINE_MS;
   const tools = options.tools ?? REMOTE_TOOLS;
   const instructions = remoteInstructions(tools.some(({ name }) => name === "task_create"));
-  const fetch = limitStarts(options.fetch, options.startDeadlineMs ?? REMOTE_START_DEADLINE_MS);
+  const startDeadlineMs = Math.min(
+    options.startDeadlineMs ?? REMOTE_START_DEADLINE_MS,
+    Math.floor(deadlineMs * 0.95),
+  );
   return async (request) => {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: MCP_CORS });
     if (request.method !== "POST")
@@ -165,7 +150,8 @@ export function createRemoteHandler(
     const client = createClient({
       token,
       baseUrl: options.baseUrl,
-      fetch,
+      fetch: options.fetch,
+      startDeadlineMs,
       userAgent: `gridline-mcp-remote/${MCP_VERSION}`,
       notLoggedInMessage: REMOTE_NOT_LOGGED_IN_MESSAGE,
       invalidKeyMessage: REMOTE_INVALID_KEY_MESSAGE,

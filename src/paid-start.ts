@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { GridlineApiError, type GridlineClient } from "./client.ts";
 
+export const START_DEADLINE_MS = 55_000;
 export const KEY_HEADER = "idempotency-key";
 const KEY_REUSED = "This Idempotency-Key was used with a different request";
 const NEVER_SENT: ReadonlySet<unknown> = new Set([
@@ -38,18 +39,27 @@ type PaidStart = Readonly<{
 }>;
 
 export async function paidStart(
-  client: Pick<GridlineClient, "post">,
+  client: Pick<GridlineClient, "post" | "startDeadlineMs">,
   args: Record<string, unknown>,
   start: PaidStart,
 ): Promise<unknown> {
   if (args.dry_run === true) return client.post(start.path, start.body);
   const key = typeof args.idempotency_key === "string" ? args.idempotency_key : randomUUID();
+  const ms = client.startDeadlineMs ?? START_DEADLINE_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const answer = await client.post(start.path, start.body, {
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`The request took longer than ${ms / 1000} s.`)),
+        ms,
+      );
+    });
+    const request = client.post(start.path, start.body, {
       headers: { [KEY_HEADER]: key },
       keepalive: false,
       redirect: "manual",
     });
+    const answer = await Promise.race([request, late]);
     const reply = (answer ?? {}) as Record<string, unknown>;
     const { id, object } = reply;
     if (
@@ -64,6 +74,8 @@ export async function paidStart(
     return answer;
   } catch (error) {
     throw startError(error, key, start);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
