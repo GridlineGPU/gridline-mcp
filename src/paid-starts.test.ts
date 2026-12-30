@@ -162,8 +162,11 @@ async function served(client: Client): Promise<Server> {
 }
 
 const SERVERS = {
-  local: async (fetch: FetchLike, { baseUrl = DEFAULT_BASE_URL }: Partial<RemoteOptions> = {}) => {
-    const server = createServer(createClient({ token: TOKEN, baseUrl, fetch }));
+  local: async (
+    fetch: FetchLike,
+    { baseUrl = DEFAULT_BASE_URL, startDeadlineMs }: Partial<RemoteOptions> = {},
+  ) => {
+    const server = createServer(createClient({ token: TOKEN, baseUrl, fetch, startDeadlineMs }));
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "0.0.0" });
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -561,6 +564,29 @@ describe.each(["local", "hosted"] as const)("the %s server's paid tools", (kind)
       "GET /evals/eval_1/runs?order=desc&after=evalrun_1&limit=5",
     ]);
   });
+});
+
+test("a late paid response body reports the key and where to check", async () => {
+  const start = STARTS.create_batch!;
+  for (const serve of [SERVERS.hosted, SERVERS.local]) {
+    let key: string | null = null;
+    const { call } = await serve(async (_, init) => {
+      key = new Headers(init?.headers).get("idempotency-key");
+      const response = Response.json({ id: "batch_1", object: "batch" });
+      const text = response.text.bind(response);
+      response.text = async () => {
+        await Bun.sleep(100);
+        return text();
+      };
+      return response;
+    }, { startDeadlineMs: 25, deadlineMs: 500 });
+    const result = await call("create_batch", { ...start.args, confirm_spend: true });
+    expect(result.isError).toBe(true);
+    expect(key).toMatch(UUID);
+    expect(JSON.parse(result.text).error.message).toBe(
+      lostText("Request failed: The request took longer than 0.025 s.", start, key),
+    );
+  }
 });
 
 test("the hosted time limit ends a paid start with the same text while the job is still created", async () => {

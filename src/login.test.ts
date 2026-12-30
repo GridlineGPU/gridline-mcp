@@ -491,6 +491,26 @@ describe("a key the API refuses", () => {
     }
   });
 
+  test("a pending browser login leaves a newly saved key alone even with force", async () => {
+    for (const force of [false, true]) {
+      const approval = Promise.withResolvers<void>();
+      const fake = fakeAuth({ approval: approval.promise });
+      const session: Session = { token: null, source: null };
+      const { login, tokenFile } = controller(fake, session);
+      await login.login({ force });
+      await writeTokenFile(tokenFile, OLD_KEY, "2099-01-01T00:00:00Z");
+      session.token = OLD_KEY;
+      session.source = "login";
+      approval.resolve();
+      expect(await login.login({})).toMatchObject({
+        status: "failed",
+        error: { code: "token_file_changed" },
+      });
+      expect(await readTokenFile(tokenFile)).toBe(OLD_KEY);
+      expect(readFileSync(`${tokenFile}.expires`, "utf8").trim()).toBe("2099-01-01T00:00:00Z");
+    }
+  });
+
   test("a file that changed before the new key is saved is left alone unless forced", async () => {
     const other = `gla_${"n".repeat(43)}`;
     for (const [held, code, offersForce] of [

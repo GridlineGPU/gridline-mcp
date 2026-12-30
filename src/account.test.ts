@@ -447,6 +447,47 @@ describe("a key path that is already in use", () => {
       }
     });
 
+    test(`${tool} leaves a key alone that another login saved meanwhile`, async () => {
+      const newer = `gla_${"n".repeat(43)}`;
+      const h = harness({
+        ...answers,
+        get [verify]() {
+          place(h, (file) => writeFileSync(file, newer, { mode: 0o600 }));
+          return answers[verify];
+        },
+        [REVOKE]: revoked,
+      });
+      const result = await h.tool(tool).run({ ...args, code: "123456" });
+      expect(result.code).toBe("token_file_changed");
+      expect(readFileSync(h.tokenFile, "utf8") === newer).toBe(true);
+      checkRevocation(h);
+      expect(h.session.token).toBeNull();
+    });
+
+    test("signup leaves a key alone that was saved while it read the terms", async () => {
+      if (tool !== "signup") return;
+      const newer = `gla_${"n".repeat(43)}`;
+      const h = harness({ ...answers, [REVOKE]: revoked });
+      const terms = INDEX.terms;
+      let read = false;
+      Object.defineProperty(INDEX, "terms", {
+        configurable: true,
+        enumerable: true,
+        get() {
+          if (!read) place(h, (file) => writeFileSync(file, newer, { mode: 0o600 }));
+          read = true;
+          return terms;
+        },
+      });
+      try {
+        const result = await h.tool(tool).run({ ...args, code: "123456" });
+        expect(result.code).toBe("token_file_changed");
+        expect(readFileSync(h.tokenFile, "utf8") === newer).toBe(true);
+      } finally {
+        Object.defineProperty(INDEX, "terms", { configurable: true, enumerable: true, writable: true, value: terms });
+      }
+    });
+
     test(`${tool} refuses a folder others can read before a key is made`, async () => {
       const h = harness(answers);
       mkdirSync(dirname(h.tokenFile));

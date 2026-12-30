@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { FetchLike } from "./client.ts";
 import {
   checkTokenFile,
+  fileVersion,
   forgetKeyFiles,
   keyFileLeft,
   LoginError,
@@ -133,12 +134,20 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
   async function save(
     key: string,
     expires: unknown,
+    expected: string | null,
     next: string,
     howToEnd = `Delete it at ${origin}/dashboard/tokens.`,
   ): Promise<Json | null> {
     try {
       await checkTokenFile(options.tokenFile);
-      await writeTokenFile(options.tokenFile, key, typeof expires === "string" ? expires : "");
+      await writeTokenFile(
+        options.tokenFile,
+        key,
+        typeof expires === "string" ? expires : "",
+        false,
+        null,
+        expected,
+      );
     } catch (error) {
       const revoked = await call("POST", "/api/agent/key/revoke", undefined, key).then(
         (answer) => answer.status === 200 && answer.json.revoked === true,
@@ -198,6 +207,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       },
       readOnly: false,
       run: guarded(async (args) => {
+        const expected = await fileVersion(options.tokenFile);
         if (options.session.token !== null)
           return { status: "already_logged_in", token_source: options.session.source };
         const current = await terms();
@@ -255,6 +265,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         const unsaved = await save(
           key,
           expires,
+          expected,
           "The account now exists. Fix the file path, then call email_login with the same email.",
           `Signing in with email_login revokes the signup key. You can also revoke it by setting a password at ${origin}/forgot-password.`,
         );
@@ -282,6 +293,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
       },
       readOnly: false,
       run: guarded(async (args) => {
+        const expected = await fileVersion(options.tokenFile);
         await checkTokenFile(options.tokenFile);
         if (typeof args.code !== "string") {
           const sent = await call("POST", "/api/agent/login", { email: args.email }, false);
@@ -309,6 +321,7 @@ export function createAccountTools(options: AccountOptions): readonly AccountToo
         const unsaved = await save(
           key,
           expires,
+          expected,
           "That code has been used. Fix the file path, then call email_login with only the email for a new code.",
         );
         if (unsaved !== null) return unsaved;
