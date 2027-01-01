@@ -1,16 +1,26 @@
-## Hold the 0.1.15 release
+# Releasing @basegrad/mcp
 
-Do not tag or publish until the @basegrad scope and both trusted publishers are confirmed. Leave the repository variable `BASEGRAD_PUBLISH_READY` unset until then. Run `bun scripts/stage.ts` and inspect both package directories with `npm pack --dry-run`. Confirm the bundles match. Publish the new name first, verify it, then publish the compatibility package. Only after both installs work, publish the registry entry and mark the legacy package deprecated with a notice pointing to `@basegrad/mcp`. Keep the old name available.
+## First public release
 
-# Releasing @gridlinegpu/mcp
+Stage both artifacts and test both commands as described below. Publish only the reviewed
+`@basegrad/mcp` tarball with public access using an authorized npm account. Keep
+`BASEGRAD_PUBLISH_READY` and `PUBLISH_MCP_REGISTRY` unset during the first release.
+Do not tag to bootstrap npm. Verify the registry integrity against the tarball, install
+the exact version in a clean directory and check that `basegrad-mcp` responds to
+initialization and tool discovery. Only then deprecate `@gridlinegpu/mcp` with a
+notice pointing to `@basegrad/mcp`. Keep the existing package available.
+
+## Subsequent releases
 
 Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/release.yml) when you push a version tag. The workflow publishes the npm package, then the Official MCP Registry entry (`io.github.GridlineGPU/mcp`) via `mcp-publisher` with GitHub OIDC.
 
 ## One-time setup
 
-1. **npm trusted publisher (no token)** — on npmjs.com, `@gridlinegpu/mcp` → Settings → Trusted publishing, add GitHub Actions with organization `GridlineGPU`, repository `gridline-mcp`, workflow `release.yml`. The workflow publishes with GitHub OIDC (`permissions.id-token: write`, npm >= 11.5.1); no `NPM_TOKEN` secret is used.
+1. **npm trusted publisher (no token)** — on npmjs.com, `@basegrad/mcp` → Settings → Trusted publishing, add GitHub Actions with organization `GridlineGPU`, repository `gridline-mcp`, workflow `release.yml`. The workflow publishes with GitHub OIDC (`permissions.id-token: write`, npm >= 11.5.1); no `NPM_TOKEN` secret is used.
 2. **No MCP Registry secret for OIDC** — `mcp-publisher login github-oidc` uses the workflow’s GitHub Actions OIDC token (`permissions.id-token: write`). That path works for the **organization** namespace `io.github.GridlineGPU/*`. Interactive `mcp-publisher login github` (device flow) cannot prove org ownership today; use this workflow or a PAT with `read:org` instead. See [MCP Registry authentication](https://modelcontextprotocol.io/registry/authentication).
 3. Confirm Actions are enabled for this repository and that tag pushes can run workflows.
+
+Allow direct npm publication, leave the environment blank and set `BASEGRAD_PUBLISH_READY=true` only when trusted publishing is ready. Keep the separate MCP Registry gate off pending its own verification.
 
 ## Cut a release
 

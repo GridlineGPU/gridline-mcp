@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDist, type BuildResult } from "../scripts/build.ts";
+import { stage } from "../scripts/stage.ts";
 import { ACCOUNT_TOOL_NAMES } from "./account.ts";
 import { LOGIN_TOOL_NAME } from "./login.ts";
 import { REMOTE_MCP_URL, serverCard } from "./remote.ts";
@@ -86,6 +87,12 @@ async function converse(
 }
 
 describe("published package shape", () => {
+  test("initial npm release targets only Basegrad", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+    expect(workflow).not.toContain("for target in basegrad gridline");
+    expect(workflow).toContain('dir="$STAGED/basegrad"');
+  });
+
   test("public, scoped, versioned, with the binary and only built files", () => {
     expect(PKG.name).toBe("@gridlinegpu/mcp");
     expect(PKG.version).toMatch(/^\d+\.\d+\.\d+$/);
@@ -169,6 +176,7 @@ describe("published package shape", () => {
 
   test("the README has install config for Claude Code, Cursor and Claude Desktop", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    expect(readme).toContain("Only after that verification should maintainers deprecate `@gridlinegpu/mcp`");
     expect(readme).toContain("### Claude Code");
     expect(readme).toContain("claude mcp add basegrad");
     expect(readme).toContain("### Cursor");
@@ -189,9 +197,14 @@ describe("published package shape", () => {
 });
 
 describe.skipIf(node === null)("dist/main.js under Node", () => {
+  let staged: string;
+  afterAll(() => {
+    if (staged) rmSync(staged, { recursive: true, force: true });
+  });
   let result: BuildResult;
   beforeAll(async () => {
     result = await buildDist(out);
+    staged = await stage(async () => result);
   }, 60_000);
 
   test("builds one executable ES module with a Node shebang, and the notices", () => {
@@ -208,22 +221,31 @@ describe.skipIf(node === null)("dist/main.js under Node", () => {
       expect(notices).toContain(`## ${p.replace(/@([^@]+)$/, " $1")}`);
   }, 60_000);
 
-  test("answers MCP initialize and tools/list over stdio", async () => {
-    const main = join(out, "main.js");
-    const { answers, stderr } = await converse(
-      main,
-      [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }],
-      [1, 2],
-    );
-    const init = answers.get(1)?.result as { serverInfo?: { name?: string } } | undefined;
-    expect(init?.serverInfo?.name).toBe("gridline");
-    expect((init as { serverInfo?: { version?: string } }).serverInfo?.version).toBe(MCP_VERSION);
-    const listed = answers.get(2)?.result as { tools?: Array<{ name: string }> } | undefined;
-    expect((listed?.tools ?? []).map((t) => t.name).sort()).toEqual(
-      [...LOCAL_TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
-    );
-    expect(stderr).not.toContain("glk_test_dist_0123456789");
-  }, 60_000);
+  for (const [folder, name, bin] of [
+    ["basegrad", "@basegrad/mcp", "basegrad-mcp"],
+    ["gridline", "@gridlinegpu/mcp", "gridline-mcp"],
+  ] as const) {
+    test(`answers MCP initialize and tools/list over stdio via ${bin}`, async () => {
+      const dir = join(staged, folder);
+      const manifest = await Bun.file(join(dir, "package.json")).json();
+      expect(manifest.name).toBe(name);
+      expect(manifest.bin).toEqual({ [bin]: "dist/main.js" });
+      const main = join(dir, manifest.bin[bin]);
+      const { answers, stderr } = await converse(
+        main,
+        [...initialize, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }],
+        [1, 2],
+      );
+      const init = answers.get(1)?.result as { serverInfo?: { name?: string } } | undefined;
+      expect(init?.serverInfo?.name).toBe("gridline");
+      expect((init as { serverInfo?: { version?: string } }).serverInfo?.version).toBe(MCP_VERSION);
+      const listed = answers.get(2)?.result as { tools?: Array<{ name: string }> } | undefined;
+      expect((listed?.tools ?? []).map((t) => t.name).sort()).toEqual(
+        [...LOCAL_TOOLS.map((t) => t.name), LOGIN_TOOL_NAME, ...ACCOUNT_TOOL_NAMES].sort(),
+      );
+      expect(stderr).not.toContain("glk_test_dist_0123456789");
+    }, 60_000);
+  }
 
   async function toolError(params: object, env: Record<string, string>) {
     const { answers } = await converse(

@@ -1,6 +1,6 @@
 # Basegrad MCP
 
-Use `npx -y @basegrad/mcp` for new installations. The legacy package `@gridlinegpu/mcp` 0.1.14 is being retired in favor of `@basegrad/mcp`. Existing installations can still run `gridline-mcp`.
+For new installations, use `npx -y @basegrad/mcp` once the package is published and its installation is verified. Only after that verification should maintainers deprecate `@gridlinegpu/mcp`. Existing installations can still run `gridline-mcp`.
 
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
