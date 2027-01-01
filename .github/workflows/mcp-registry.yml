@@ -33,19 +33,17 @@ jobs:
           test "${TAG#v}" = "$(jq -r .version server.json)"
           test "${TAG#v}" = "$(jq -r '.packages[0].version' server.json)"
 
-      - name: Verify both npm installations for the Basegrad release
+      - name: Verify the npm installation for the Basegrad release
         run: |
           set -euo pipefail
           if [ "$(jq -r '.packages[0].identifier' server.json)" = '@basegrad/mcp' ]; then
             test "${{ vars.BASEGRAD_PUBLISH_READY }}" = true
             version=$(jq -er '.version' server.json)
             tmp=$(mktemp -d)
-            npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund "@basegrad/mcp@$version" "@gridlinegpu/mcp@$version"
-            for cmd in basegrad-mcp gridline-mcp; do
-              test -x "$tmp/node_modules/.bin/$cmd"
-              node --check "$tmp/node_modules/.bin/$cmd"
-            done
-            cmp "$tmp/node_modules/.bin/basegrad-mcp" "$tmp/node_modules/.bin/gridline-mcp"
+            npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund "@basegrad/mcp@$version"
+            bin="$tmp/node_modules/.bin/basegrad-mcp"
+            test -x "$bin"
+            node --check "$bin"
           fi
 
       - name: Install cosign

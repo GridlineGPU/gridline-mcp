@@ -46,3 +46,12 @@ test("both npm identities ship the same executable MCP bundle", async () => {
     expect((await stat(executable)).mode & 0o100).toBe(0o100);
   }
 });
+
+test("manual registry dispatch requires only the Basegrad upload", async () => {
+  const workflow = await Bun.file(".github/workflows/mcp-registry.yml").text();
+  expect(workflow).toContain(`"@basegrad/mcp@$version"`);
+  expect(workflow).toContain("BASEGRAD_PUBLISH_READY");
+  expect(workflow).toContain(".bin/basegrad-mcp");
+  expect(workflow).not.toContain("@gridlinegpu/mcp@");
+  expect(workflow).not.toContain("gridline-mcp");
+});
