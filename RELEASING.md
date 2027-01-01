@@ -48,6 +48,7 @@ two packages offline.
 ```sh
 npm pack --offline --dry-run "$STAGE/gridline"
 npm pack --offline --dry-run "$STAGE/basegrad"
+bun test src/dist.test.ts -t "answers MCP initialize and tools/list"
 cmp "$STAGE/gridline/dist/main.js" "$STAGE/basegrad/dist/main.js"
 ```
 

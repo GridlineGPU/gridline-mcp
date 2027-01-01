@@ -88,6 +88,8 @@ async function converse(
 
 describe("published package shape", () => {
   test("initial npm release targets only Basegrad", () => {
+    const guide = readFileSync(new URL("../RELEASING.md", import.meta.url), "utf8");
+    expect(guide).toContain('bun test src/dist.test.ts -t "answers MCP initialize and tools/list"');
     const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
     expect(workflow).not.toContain("for target in basegrad gridline");
     expect(workflow).toContain('dir="$STAGED/basegrad"');
