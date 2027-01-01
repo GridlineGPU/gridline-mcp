@@ -170,12 +170,12 @@ describe("published package shape", () => {
   test("the README has install config for Claude Code, Cursor and Claude Desktop", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).toContain("### Claude Code");
-    expect(readme).toContain("claude mcp add gridline");
+    expect(readme).toContain("claude mcp add basegrad");
     expect(readme).toContain("### Cursor");
     expect(readme).toContain("~/.cursor/mcp.json");
     expect(readme).toContain("### Claude Desktop");
     expect(readme).toContain("claude_desktop_config.json");
-    expect(readme).toContain('"args": ["-y", "@gridlinegpu/mcp@0.1.14"]');
+    expect(readme).toContain('"args": ["-y", "@basegrad/mcp"]');
     expect(readme).toContain("io.github.GridlineGPU/mcp");
   });
 
@@ -183,8 +183,8 @@ describe("published package shape", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     expect(readme).not.toContain("<your Gridline API key>");
     expect(readme).toContain("Do not write your key in `.cursor/mcp.json`");
-    const reference = ["$", "{env:GRIDLINE_TOKEN}"].join("");
-    expect(readme).toContain(`"env": { "GRIDLINE_TOKEN": "${reference}" }`);
+    const reference = ["$", "{env:BASEGRAD_TOKEN}"].join("");
+    expect(readme).toContain(`"env": { "BASEGRAD_TOKEN": "${reference}" }`);
   });
 });
 
