@@ -25,6 +25,28 @@ function recorder(answer: (call: Call) => Response): { fetch: FetchLike; calls: 
 }
 
 describe("configFromEnv", () => {
+  test("prefers trimmed Basegrad settings and falls back independently", () => {
+    expect(configFromEnv({})).toMatchObject({ baseUrl: "https://api.basegrad.com/openai/v1" });
+    const legacy = { GRIDLINE_TOKEN: TOKEN, GRIDLINE_BASE_URL: "https://api.gridlinegpu.com/openai/v1" };
+    expect(configFromEnv({
+      ...legacy,
+      BASEGRAD_TOKEN: " preferred ",
+      BASEGRAD_BASE_URL: " https://example.test/v1/ ",
+    })).toMatchObject({ token: "preferred", baseUrl: "https://example.test/v1" });
+    expect(configFromEnv({
+      ...legacy,
+      BASEGRAD_TOKEN: " ",
+      BASEGRAD_BASE_URL: " ",
+    })).toMatchObject({ token: TOKEN, baseUrl: legacy.GRIDLINE_BASE_URL });
+    expect(configFromEnv({ ...legacy, BASEGRAD_BASE_URL: "invalid" })).toEqual({
+      error: "BASEGRAD_BASE_URL is not a URL.",
+    });
+    expect(configFromEnv({ BASEGRAD_BASE_URL: "http://example.test" })).toEqual({
+      error: "BASEGRAD_BASE_URL must be an https URL.",
+    });
+  });
+
+
   test("a missing GRIDLINE_TOKEN is not a refusal: the server starts and asks for login", () => {
     const missing = configFromEnv({});
     expect("error" in missing).toBe(false);

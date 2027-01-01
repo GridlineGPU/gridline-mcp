@@ -9,7 +9,7 @@ import { MCP_VERSION } from "./version.ts";
 
 export const TOKEN_FILE_ENV = "GRIDLINE_API_TOKEN_FILE";
 export const AUTH_URL_ENV = "GRIDLINE_AUTH_URL";
-export const DEFAULT_AUTH_URL = "https://gridlinegpu.com";
+export const DEFAULT_AUTH_URL = "https://basegrad.com";
 export const LOGIN_TOOL_NAME = "login";
 export const LOGIN_TOKEN_DAYS = 90;
 const AUTH_PATH = "/api/cli-auth";
@@ -45,25 +45,26 @@ async function waitForFiles(path: string): Promise<void> {
 }
 
 export function tokenFilePath(env: Env): string {
-  const configured = env[TOKEN_FILE_ENV]?.trim();
+  const configured = env.BASEGRAD_API_TOKEN_FILE?.trim() || env[TOKEN_FILE_ENV]?.trim();
   if (configured)
     return resolve(configured.startsWith("~/") ? join(homedir(), configured.slice(2)) : configured);
   return join(homedir(), ".config", "gridline", "python-token");
 }
 
 export function authUrlFromEnv(env: Env): string | { error: string } {
-  const raw = (env[AUTH_URL_ENV]?.trim() || DEFAULT_AUTH_URL).replace(/\/+$/, "");
+  const setting = env.BASEGRAD_AUTH_URL?.trim() ? "BASEGRAD_AUTH_URL" : AUTH_URL_ENV;
+  const raw = (env[setting]?.trim() || DEFAULT_AUTH_URL).replace(/\/+$/, "");
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return { error: `${AUTH_URL_ENV} is not a URL.` };
+    return { error: `${setting} is not a URL.` };
   }
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local))
-    return { error: `${AUTH_URL_ENV} must be an https URL.` };
+    return { error: `${setting} must be an https URL.` };
   if (url.pathname !== "/" || url.search !== "" || url.username !== "" || url.password !== "")
-    return { error: `${AUTH_URL_ENV} must be an origin, like ${DEFAULT_AUTH_URL}.` };
+    return { error: `${setting} must be an origin, like ${DEFAULT_AUTH_URL}.` };
   return url.origin;
 }
 
@@ -359,7 +360,10 @@ export function createLogin(options: LoginOptions): LoginController {
   const now = options.now ?? Date.now;
   const origin = new URL(options.authUrl).origin;
   const apiOrigin = new URL(options.apiUrl).origin;
-  const sameSite = [origin, origin.replace("://", "://api.")].includes(apiOrigin);
+  const productionPair =
+    ["https://gridlinegpu.com", DEFAULT_AUTH_URL, "https://www.basegrad.com"].includes(origin) &&
+    ["https://api.gridlinegpu.com", "https://api.basegrad.com"].includes(apiOrigin);
+  const sameSite = productionPair || [origin, origin.replace("://", "://api.")].includes(apiOrigin);
   let pending: Pending | null = null;
 
   async function keyStatus(key: string): Promise<number> {
@@ -635,7 +639,7 @@ export function createLogin(options: LoginOptions): LoginController {
               status: "failed",
               error: {
                 code: "env_key_refused",
-                message: `The key in ${TOKEN_ENV} does not work at ${apiOrigin}, and login can't replace it. Remove ${TOKEN_ENV} from this server's settings or set a working key there, then restart the server.`,
+                message: `The configured key was refused at ${apiOrigin}. A nonblank BASEGRAD_TOKEN takes precedence, so login ignores ${TOKEN_ENV} when both are set. Replace the active key or clear both settings for browser login, then restart the server.`,
               },
             };
           replaces = key;

@@ -138,7 +138,7 @@ describe("published package shape", () => {
     );
     expect(server.version).toBe(PKG.version);
     expect(server.description.length).toBeLessThanOrEqual(100);
-    expect(server.websiteUrl).toBe("https://gridlinegpu.com/docs/mcp");
+    expect(server.websiteUrl).toBe("https://basegrad.com/docs/mcp");
     expect(server.repository).toEqual({ url: REPO_URL, source: "github" });
     expect(PKG.repository).toEqual({ type: "git", url: `git+${REPO_URL}.git` });
     expect(server.packages).toHaveLength(1);
@@ -146,7 +146,7 @@ describe("published package shape", () => {
     if (npm === undefined) throw new Error("server.json lists no package");
     expect(npm.registryType).toBe("npm");
     expect(npm.registryBaseUrl).toBe("https://registry.npmjs.org");
-    expect(npm.identifier).toBe(PKG.name);
+    expect(npm.identifier).toBe("@basegrad/mcp");
     expect(npm.version).toBe(PKG.version);
     expect(npm.transport).toEqual({ type: "stdio" });
     const token = npm.environmentVariables.find((v) => v.name === "GRIDLINE_TOKEN");
@@ -175,7 +175,7 @@ describe("published package shape", () => {
     expect(readme).toContain("~/.cursor/mcp.json");
     expect(readme).toContain("### Claude Desktop");
     expect(readme).toContain("claude_desktop_config.json");
-    expect(readme).toContain('"args": ["-y", "@gridlinegpu/mcp"]');
+    expect(readme).toContain('"args": ["-y", "@gridlinegpu/mcp@0.1.14"]');
     expect(readme).toContain("io.github.GridlineGPU/mcp");
   });
 

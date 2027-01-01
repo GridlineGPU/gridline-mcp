@@ -1,4 +1,6 @@
-# @gridlinegpu/mcp
+# Basegrad MCP
+
+The proposed 0.1.15 release stages two npm packages from one build. Once published, use `npx -y @basegrad/mcp` for new installations. The legacy `@gridlinegpu/mcp` package will be deprecated in favor of `@basegrad/mcp`. Existing installations can continue using `gridline-mcp` and Gridline settings. Until publication, use the source build or the 0.1.14 instructions below.
 
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
@@ -7,23 +9,42 @@ continuously improves. This server lets an AI agent (Claude Code, Claude Desktop
 client) train, evaluate and run open models through Gridline's OpenAI-compatible API, with no GPUs,
 containers or sandboxes to manage.
 
-- Docs: <https://gridlinegpu.com/docs/agents>
+- Docs: <https://basegrad.com/docs/agents>
 - Pricing: <https://gridlinegpu.com/pricing>
 - Benchmark: <https://gridlinegpu.com/benchmarks/fda-maude>
 - API base URL: `https://api.gridlinegpu.com/openai/v1`
 
-## Install
+## Choose an MCP server
+
+### Basegrad from source (GRI-2249)
+
+Use a checkout containing the Basegrad port. With dependencies installed, run `bun run build` in the repository root. In your MCP client, set the stdio command to `node` and the sole argument to the absolute path to `dist/main.js`. Restart the client and use the same tools to submit a training task as in [A worked loop](#a-worked-loop).
+
+The source build checks each row independently. It uses the first nonblank value from left to right, skipping empty and whitespace-only settings.
+
+| First choice | Legacy alias | Default |
+| --- | --- | --- |
+| `BASEGRAD_AUTH_URL` | `GRIDLINE_AUTH_URL` | `https://basegrad.com` for login |
+| `BASEGRAD_BASE_URL` | `GRIDLINE_BASE_URL` | `https://api.basegrad.com/openai/v1` for API requests |
+| `BASEGRAD_TOKEN` | `GRIDLINE_TOKEN` | Use the saved login or sign in through the browser |
+| `BASEGRAD_API_TOKEN_FILE` | `GRIDLINE_API_TOKEN_FILE` | Use the server’s default login file |
+
+To keep using Gridline from source, set `GRIDLINE_AUTH_URL` to `https://gridlinegpu.com` and `GRIDLINE_BASE_URL` to `https://api.gridlinegpu.com/openai/v1`. Leave the corresponding Basegrad overrides blank. Use a separate login file for each service.
+
+## Install Gridline from npm (`@gridlinegpu/mcp` 0.1.14)
+
+The npm examples below describe version 0.1.14. It reads only `GRIDLINE_*` settings and defaults to the Gridline endpoints above. The Basegrad instructions apply only to the source build.
 
 You need Node.js 18 or later. The server runs over stdio:
 
 ```sh
-npx -y @gridlinegpu/mcp
+npx -y @gridlinegpu/mcp@0.1.14
 ```
 
 ### Claude Code
 
 ```sh
-claude mcp add gridline --scope user -- npx -y @gridlinegpu/mcp
+claude mcp add gridline --scope user -- npx -y @gridlinegpu/mcp@0.1.14
 ```
 
 No key is needed up front: see [Logging in](#logging-in). To pass a key you already have, add
@@ -42,7 +63,7 @@ Add the server to `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` in 
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@gridlinegpu/mcp@0.1.14"]
     }
   }
 }
@@ -64,7 +85,7 @@ and restart Claude Desktop:
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@gridlinegpu/mcp@0.1.14"]
     }
   }
 }
@@ -81,7 +102,7 @@ The same block works in any client that reads an `mcpServers` config:
   "mcpServers": {
     "gridline": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@gridlinegpu/mcp@0.1.14"]
     }
   }
 }
@@ -121,7 +142,7 @@ hour call `signup` again with the same email, `accept_terms` true and the emaile
 string. Only this call creates the account and saves the key privately. Repeat the first send
 after a minute to replace a code. `verify_email` is for existing keys. A new account then opens once, before its first upload or job: `add_credit` returns a card checkout link you pay once (the first payment opens it too) (or a USDC Solana Pay request, when that is open). For an existing account, `email_login` emails you a code and turns it into a key, with no browser. `list_keys` lists your keys (with an emailed code) and `revoke_key` revokes the server's own key (`this_key: true`), or another key with the code. Closing the account stays in the dashboard.
 
-## Environment
+## Gridline npm 0.1.14 environment
 
 | Variable | Required | Meaning |
 | --- | --- | --- |

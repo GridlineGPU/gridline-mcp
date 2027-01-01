@@ -63,6 +63,7 @@ function fakeAuth(
     approval?: Promise<void>;
     deny?: boolean;
     approvalUrl?: string;
+    origin?: string;
     deviceStatus?: number;
     scopes?: string[];
     check?: () => Response;
@@ -70,6 +71,7 @@ function fakeAuth(
     interval?: number;
   } = {},
 ) {
+  const origin = options.origin ?? ORIGIN;
   const calls: Call[] = [];
   const checks: Array<Record<string, unknown>> = [];
   let polls = 0;
@@ -80,7 +82,7 @@ function fakeAuth(
       checks.push({ url, auth: authorization, redirect: init.redirect, limited });
       return options.check?.() ?? Response.json({ object: "list", data: [] });
     }
-    const path = url.replace(`${ORIGIN}/api/cli-auth`, "");
+    const path = url.replace(`${origin}/api/cli-auth`, "");
     const headers = (init.headers ?? {}) as Record<string, string>;
     calls.push({
       method: String(init.method),
@@ -97,9 +99,9 @@ function fakeAuth(
         {
           device_code: "gld_private",
           user_code: "62BF-4F54-ADA9-D152-92AE",
-          verification_uri: `${ORIGIN}/cli/auth`,
+          verification_uri: `${origin}/cli/auth`,
           verification_uri_complete:
-            options.approvalUrl ?? `${ORIGIN}/cli/auth?user_code=62BF-4F54-ADA9-D152-92AE`,
+            options.approvalUrl ?? `${origin}/cli/auth?user_code=62BF-4F54-ADA9-D152-92AE`,
           expires_in: 600,
           interval: options.interval ?? POLL_SECONDS,
         },
@@ -287,7 +289,14 @@ describe("token file", () => {
 
 describe("authUrlFromEnv", () => {
   test("https, or http on localhost; an origin only", () => {
-    expect(authUrlFromEnv({})).toBe(ORIGIN);
+    expect(authUrlFromEnv({})).toBe("https://basegrad.com");
+    const legacy = { GRIDLINE_AUTH_URL: ORIGIN, GRIDLINE_API_TOKEN_FILE: "/old" };
+    expect(authUrlFromEnv({ ...legacy, BASEGRAD_AUTH_URL: " https://www.basegrad.com " })).toBe(
+      "https://www.basegrad.com",
+    );
+    expect(authUrlFromEnv({ ...legacy, BASEGRAD_AUTH_URL: " " })).toBe(ORIGIN);
+    expect(tokenFilePath({ ...legacy, BASEGRAD_API_TOKEN_FILE: " /new " })).toBe("/new");
+    expect(tokenFilePath({ ...legacy, BASEGRAD_API_TOKEN_FILE: " " })).toBe("/old");
     expect(authUrlFromEnv({ GRIDLINE_AUTH_URL: "http://localhost:3000/" })).toBe(
       "http://localhost:3000",
     );
@@ -463,17 +472,22 @@ describe("a key the API refuses", () => {
     }
   });
 
-  test("a key from GRIDLINE_TOKEN is named, and no approval starts", async () => {
+  test("a refused environment key explains precedence, and no approval starts", async () => {
     const fake = fakeAuth({ check: refused });
     const answer = await controller(fake, { token: OLD_KEY, source: "env" }).login.login({});
     expect(answer).toMatchObject({ status: "failed", error: { code: "env_key_refused" } });
-    expect(JSON.stringify(answer)).toContain("GRIDLINE_TOKEN");
+    expect(JSON.stringify(answer)).toContain("A nonblank BASEGRAD_TOKEN takes precedence, so login ignores GRIDLINE_TOKEN when both are set.");
+    expect(JSON.stringify(answer)).toContain("clear both settings for browser login");
     expect(JSON.stringify(answer)).not.toContain(OLD_KEY);
     expect(fake.calls).toEqual([]);
   });
 
   test("production written with a port or in capitals is still checked", async () => {
+    const pairs = [ORIGIN, "https://basegrad.com", "https://www.basegrad.com"].flatMap((site) =>
+      ["https://api.gridlinegpu.com", "https://api.basegrad.com"].map((api) => [site, `${api}/openai/v1`]),
+    );
     for (const [site, base] of [
+      ...pairs,
       ["https://gridlinegpu.com:443", undefined],
       ["https://GRIDLINEGPU.COM", undefined],
       [undefined, "https://API.GridlineGPU.com:443/openai/v1/"],
@@ -482,7 +496,7 @@ describe("a key the API refuses", () => {
       const authUrl = authUrlFromEnv({ GRIDLINE_AUTH_URL: site });
       if ("error" in config || typeof authUrl !== "string") throw new Error("refused settings");
       const { login } = controller(
-        fakeAuth({ check: refused }),
+        fakeAuth({ check: refused, origin: authUrl }),
         { token: OLD_KEY, source: "file" },
         freshFile(),
         { authUrl, apiUrl: config.baseUrl },

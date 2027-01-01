@@ -1,6 +1,6 @@
 import { MCP_VERSION } from "./version.ts";
 
-export const DEFAULT_BASE_URL = "https://api.gridlinegpu.com/openai/v1";
+export const DEFAULT_BASE_URL = "https://api.basegrad.com/openai/v1";
 export const TOKEN_ENV = "GRIDLINE_TOKEN";
 export const BASE_URL_ENV = "GRIDLINE_BASE_URL";
 const USER_AGENT = `gridline-mcp/${MCP_VERSION}`;
@@ -19,7 +19,7 @@ export type GridlineConfig = Readonly<{
 }>;
 
 export const NOT_LOGGED_IN_MESSAGE =
-  "Not logged in to Gridline. Call the login tool and ask the user to approve in the browser (or run `gridline login`, or set GRIDLINE_TOKEN), then retry.";
+  "Not logged in to Gridline. Call the login tool and ask the user to approve in the browser (or run `gridline login`, or set BASEGRAD_TOKEN or GRIDLINE_TOKEN), then retry.";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -27,17 +27,19 @@ export function configFromEnv(
   env: Env,
   fetchImpl: FetchLike = fetch,
 ): (GridlineConfig & { token: string | null }) | { error: string } {
-  const token = env[TOKEN_ENV]?.trim() || null;
-  const raw = (env[BASE_URL_ENV]?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const token = env.BASEGRAD_TOKEN?.trim() || env[TOKEN_ENV]?.trim() || null;
+  const preferredUrl = env.BASEGRAD_BASE_URL?.trim();
+  const urlEnv = preferredUrl ? "BASEGRAD_BASE_URL" : BASE_URL_ENV;
+  const raw = (preferredUrl || env[BASE_URL_ENV]?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return { error: `${BASE_URL_ENV} is not a URL.` };
+    return { error: `${urlEnv} is not a URL.` };
   }
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local))
-    return { error: `${BASE_URL_ENV} must be an https URL.` };
+    return { error: `${urlEnv} must be an https URL.` };
   return Object.freeze({ token, baseUrl: raw, fetch: fetchImpl });
 }
 

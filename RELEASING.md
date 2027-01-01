@@ -1,3 +1,7 @@
+## Hold the 0.1.15 release
+
+Do not tag or publish until the @basegrad scope and both trusted publishers are confirmed. Leave the repository variable `BASEGRAD_PUBLISH_READY` unset until then. Run `bun scripts/stage.ts` and inspect both package directories with `npm pack --dry-run`. Confirm the bundles match. Publish the new name first, verify it, then publish the compatibility package. Only after both installs work, publish the registry entry and mark the legacy package deprecated with a notice pointing to `@basegrad/mcp`. Keep the old name available.
+
 # Releasing @gridlinegpu/mcp
 
 Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/release.yml) when you push a version tag. The workflow publishes the npm package, then the Official MCP Registry entry (`io.github.GridlineGPU/mcp`) via `mcp-publisher` with GitHub OIDC.
@@ -24,3 +28,20 @@ Publishing is automated by [`.github/workflows/release.yml`](.github/workflows/r
 3. Watch the **Release** workflow. It runs tests, builds, `npm publish --access public --provenance`, then `mcp-publisher publish` if the repository variable `PUBLISH_MCP_REGISTRY` is `true`. Without it, the registry keeps its current version. To publish an existing version there later, run the `MCP Registry` workflow with its tag.
 
 Do not run `npm publish` or `mcp-publisher` locally for a normal release; the tag is the release switch.
+
+## Verify both package names locally
+
+Run `bun scripts/stage.ts` after installing the locked dependencies. Set `STAGE` to the
+printed directory. With a disposable home directory and no tokens configured, check the
+two packages offline.
+
+```sh
+npm pack --offline --dry-run "$STAGE/gridline"
+npm pack --offline --dry-run "$STAGE/basegrad"
+cmp "$STAGE/gridline/dist/main.js" "$STAGE/basegrad/dist/main.js"
+```
+
+The two packages use the same bundle. The compatibility package provides `gridline-mcp`
+and the proposed `@basegrad/mcp` package provides `basegrad-mcp`. Staging does not publish
+either package. Keep the existing registry install until the new package is available and
+verified. Confirm npm scope access and trusted publishing before scheduling the release.

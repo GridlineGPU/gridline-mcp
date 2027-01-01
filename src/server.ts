@@ -44,7 +44,7 @@ export function createServer(
   options: ServerOptions = {},
 ): McpServer {
   const server = new McpServer(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    { name: SERVER_NAME, title: "Basegrad", version: SERVER_VERSION },
     { instructions: options.instructions ?? INSTRUCTIONS },
   );
   for (const tool of options.tools ?? LOCAL_TOOLS)
