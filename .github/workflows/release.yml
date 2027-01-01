@@ -1,4 +1,4 @@
-# Publish @gridlinegpu/mcp to npm, and io.github.GridlineGPU/mcp to the Official MCP Registry
+# Publish @basegrad/mcp to npm, and io.github.GridlineGPU/mcp to the Official MCP Registry
 # when the repository variable PUBLISH_MCP_REGISTRY is true.
 # Trigger: push a version tag (v0.1.9). See RELEASING.md.
 name: Release
@@ -55,8 +55,15 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Build
-        run: bun run build
+      - name: Build and verify Basegrad
+        run: |
+          set -euo pipefail
+          test "${{ vars.BASEGRAD_PUBLISH_READY }}" = "true"
+          staged=$(bun scripts/stage.ts)
+          test "$(jq -r .name "$staged/basegrad/package.json")" = "@basegrad/mcp"
+          test "$(jq -r .name "$staged/gridline/package.json")" = "@gridlinegpu/mcp"
+          cmp "$staged/basegrad/dist/main.js" "$staged/gridline/dist/main.js"
+          echo "STAGED=$staged" >> "$GITHUB_ENV"
 
       # npm trusted publishing (GitHub OIDC) needs npm >= 11.5.1. Node LTS ships a
       # new enough npm; upgrade only if it does not, so the npm version stays stable.
@@ -72,7 +79,27 @@ jobs:
       # No NODE_AUTH_TOKEN: npm exchanges the workflow's GitHub OIDC token
       # (permissions.id-token: write) via the trusted publisher configured on npmjs.com.
       - name: Publish to npm (with provenance)
-        run: npm publish --access public --provenance
+        run: |
+          set -euo pipefail
+          dir="$STAGED/basegrad"
+          test "$(jq -r .name "$dir/package.json")" = "@basegrad/mcp"
+          spec=$(jq -r '.name + "@" + .version' "$dir/package.json")
+          executable=$(jq -r '.bin | keys | first' "$dir/package.json")
+          packed=$(npm pack "$dir" --ignore-scripts --pack-destination "$STAGED" --json)
+          tarball="$STAGED/$(jq -er '.[0].filename' <<<"$packed")"
+          integrity=$(jq -er '.[0].integrity' <<<"$packed")
+          if published=$(npm view "$spec" dist.integrity --json 2>"$STAGED/lookup"); then
+            test "$(jq -er . <<<"$published")" = "$integrity"
+          else
+            grep -q E404 "$STAGED/lookup"
+            npm publish "$tarball" --access public --provenance
+          fi
+          test "$(npm view "$spec" dist.integrity --prefer-online)" = "$integrity"
+          check=$(mktemp -d)
+          npm install --prefix "$check" --ignore-scripts --no-audit --no-fund "$spec"
+          test -x "$check/node_modules/.bin/$executable"
+          cmp "$dir/dist/main.js" "$check/node_modules/.bin/$executable"
+          node --check "$check/node_modules/.bin/$executable"
 
       - name: Install cosign
         if: vars.PUBLISH_MCP_REGISTRY == 'true'

@@ -6,7 +6,7 @@ import { createServer } from "./server.ts";
 import type { ToolDef } from "./tools.ts";
 import { MCP_VERSION } from "./version.ts";
 
-export const REMOTE_MCP_URL = "https://api.gridlinegpu.com/mcp";
+export const REMOTE_MCP_URL = "https://api.basegrad.com/mcp";
 export const REMOTE_PROTOCOL_VERSIONS: readonly string[] = Object.freeze([
   "2025-11-25",
   "2025-06-18",
@@ -50,11 +50,11 @@ export function serverCard(): Record<string, unknown> {
   return {
     $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
     name: REGISTRY_NAME,
-    title: "Gridline",
+    title: "Basegrad",
     description:
       "Post-train open models (fine-tuning, distillation), evaluate and batch them on Gridline.",
     version: MCP_VERSION,
-    websiteUrl: "https://gridlinegpu.com/docs/mcp",
+    websiteUrl: "https://basegrad.com/docs/mcp",
     repository: { url: "https://github.com/GridlineGPU/gridline-mcp", source: "github" },
     remotes: [
       {

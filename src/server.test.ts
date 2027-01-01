@@ -204,11 +204,11 @@ describe("MCP server over the protocol", () => {
 
 describe("gridline-mcp entry point", () => {
   test("a bad GRIDLINE_AUTH_URL exits 2 with a plain message on stderr and nothing on stdout", async () => {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env))
-      if (value !== undefined && key !== "GRIDLINE_TOKEN") env[key] = value;
-    env.GRIDLINE_AUTH_URL = "http://gridlinegpu.com";
-    const child = Bun.spawn(["bun", new URL("./main.ts", import.meta.url).pathname], {
+    const env = {
+      BASEGRAD_AUTH_URL: "   ",
+      GRIDLINE_AUTH_URL: "http://gridlinegpu.com",
+    };
+    const child = Bun.spawn([process.execPath, new URL("./main.ts", import.meta.url).pathname], {
       env,
       stdin: "ignore",
       stdout: "pipe",
@@ -224,12 +224,9 @@ describe("gridline-mcp entry point", () => {
     expect(err).toContain("GRIDLINE_AUTH_URL must be an https URL.");
   });
 
-  test("without GRIDLINE_TOKEN it starts (GRI-686): tools answer not_logged_in and login is offered", async () => {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env))
-      if (value !== undefined && key !== "GRIDLINE_TOKEN") env[key] = value;
-    env.GRIDLINE_API_TOKEN_FILE = "/nonexistent/gridline/python-token";
-    const child = Bun.spawn(["bun", new URL("./main.ts", import.meta.url).pathname], {
+  test("zero-config startup offers login and returns not_logged_in (GRI-686)", async () => {
+    const env = { HOME: "/dev/null" };
+    const child = Bun.spawn([process.execPath, new URL("./main.ts", import.meta.url).pathname], {
       env,
       stdin: "pipe",
       stdout: "pipe",

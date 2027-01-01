@@ -1,33 +1,48 @@
-# @gridlinegpu/mcp
+# Basegrad MCP
+
+For new installations, use `npx -y @basegrad/mcp` once the package is published and its installation is verified. Only after that verification should maintainers deprecate `@gridlinegpu/mcp`. Existing installations can still run `gridline-mcp`.
 
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
-Gridline's MCP server. Gridline turns the work you do most into a small model you own that
+Basegrad turns the work you do most into a small model you own that
 continuously improves. This server lets an AI agent (Claude Code, Claude Desktop or any other MCP
-client) train, evaluate and run open models through Gridline's OpenAI-compatible API, with no GPUs,
+client) train, evaluate and run open models through Basegrad's OpenAI-compatible API, with no GPUs,
 containers or sandboxes to manage.
 
-- Docs: <https://gridlinegpu.com/docs/agents>
-- Pricing: <https://gridlinegpu.com/pricing>
-- Benchmark: <https://gridlinegpu.com/benchmarks/fda-maude>
-- API base URL: `https://api.gridlinegpu.com/openai/v1`
+- Docs: <https://basegrad.com/docs/agents>
+- Pricing: <https://basegrad.com/pricing>
+- Benchmark: <https://basegrad.com/benchmarks/fda-maude>
+- Basegrad API base URL: `https://api.basegrad.com/openai/v1`
 
-## Install
+## Install Basegrad from npm
 
-You need Node.js 18 or later. The server runs over stdio:
+You need Node.js 18 or later. Run the server over stdio with `npx -y @basegrad/mcp`. If installed globally with `npm install -g @basegrad/mcp`, run `basegrad-mcp`.
 
-```sh
-npx -y @gridlinegpu/mcp
-```
+To migrate an existing client, keep its server name and replace `@gridlinegpu/mcp@0.1.14` with `@basegrad/mcp` in the npx arguments. For a global install, change the command from `gridline-mcp` to `basegrad-mcp` after installing the new package.
+
+The Basegrad server checks each row independently. It uses the first nonblank value from left to right, skipping empty and whitespace-only settings.
+
+| First choice | Legacy alias | Default |
+| --- | --- | --- |
+| `BASEGRAD_AUTH_URL` | `GRIDLINE_AUTH_URL` | `https://basegrad.com` for login |
+| `BASEGRAD_BASE_URL` | `GRIDLINE_BASE_URL` | `https://api.basegrad.com/openai/v1` for API requests |
+| `BASEGRAD_TOKEN` | `GRIDLINE_TOKEN` | Use the saved login or sign in through the browser |
+| `BASEGRAD_API_TOKEN_FILE` | `GRIDLINE_API_TOKEN_FILE` | Use the server’s default login file |
+
+To keep using Gridline with the Basegrad package, set `GRIDLINE_AUTH_URL` to `https://gridlinegpu.com` and `GRIDLINE_BASE_URL` to `https://api.gridlinegpu.com/openai/v1`. Leave the corresponding Basegrad overrides blank. Use a separate login file for each service.
+
+### Build from source
+
+Use a checkout containing the Basegrad port. With dependencies installed, run `bun run build` in the repository root. In your MCP client, set the stdio command to `node` and the sole argument to the absolute path to `dist/main.js`. Restart the client and use the same tools to submit a training task as in [A worked loop](#a-worked-loop).
 
 ### Claude Code
 
 ```sh
-claude mcp add gridline --scope user -- npx -y @gridlinegpu/mcp
+claude mcp add basegrad --scope user -- npx -y @basegrad/mcp
 ```
 
 No key is needed up front: see [Logging in](#logging-in). To pass a key you already have, add
-`--env GRIDLINE_TOKEN=$GRIDLINE_TOKEN` before `--`.
+`--env BASEGRAD_TOKEN=$BASEGRAD_TOKEN` before `--`.
 
 `--scope user` makes the server available in every project; leave it out to add it to the current
 project only. Check it with `claude mcp list`, or `/mcp` inside Claude Code.
@@ -40,17 +55,17 @@ Add the server to `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` in 
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@basegrad/mcp"]
     }
   }
 }
 ```
 
 Do not write your key in `.cursor/mcp.json`: a project's file is easy to commit by accident. Log in
-through your browser instead (see [Logging in](#logging-in)), or set `GRIDLINE_TOKEN` in your
-environment and add `"env": { "GRIDLINE_TOKEN": "${env:GRIDLINE_TOKEN}" }`.
+through your browser instead (see [Logging in](#logging-in)), or set `BASEGRAD_TOKEN` in your
+environment and add `"env": { "BASEGRAD_TOKEN": "${env:BASEGRAD_TOKEN}" }`.
 
 ### Claude Desktop
 
@@ -62,9 +77,9 @@ and restart Claude Desktop:
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@basegrad/mcp"]
     }
   }
 }
@@ -79,20 +94,24 @@ The same block works in any client that reads an `mcpServers` config:
 ```json
 {
   "mcpServers": {
-    "gridline": {
+    "basegrad": {
       "command": "npx",
-      "args": ["-y", "@gridlinegpu/mcp"]
+      "args": ["-y", "@basegrad/mcp"]
     }
   }
 }
 ```
 
-The config needs no key: log in through your browser (below).
+Start without a key and use the login tool. Check the code at <https://basegrad.com/cli/auth> before approving. If both token variables are set, `BASEGRAD_TOKEN` wins.
 
 Its name in the official MCP Registry is `io.github.GridlineGPU/mcp` (see `server.json` in this
 folder).
 
-## Logging in
+## Existing Gridline installations
+
+To keep running the legacy version, use `npx -y @gridlinegpu/mcp@0.1.14`. This version reads only `GRIDLINE_*` settings and defaults to `https://api.gridlinegpu.com/openai/v1`. The login and environment details below cover version 0.1.14.
+
+### Logging in
 
 The server finds its API key in this order:
 
@@ -121,7 +140,7 @@ hour call `signup` again with the same email, `accept_terms` true and the emaile
 string. Only this call creates the account and saves the key privately. Repeat the first send
 after a minute to replace a code. `verify_email` is for existing keys. A new account then opens once, before its first upload or job: `add_credit` returns a card checkout link you pay once (the first payment opens it too) (or a USDC Solana Pay request, when that is open). For an existing account, `email_login` emails you a code and turns it into a key, with no browser. `list_keys` lists your keys (with an emailed code) and `revoke_key` revokes the server's own key (`this_key: true`), or another key with the code. Closing the account stays in the dashboard.
 
-## Environment
+### Gridline npm 0.1.14 environment
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
@@ -136,7 +155,7 @@ Ask your agent to show you the quote or price before you approve a charge.
 For `create_fine_tune`, `compare_fine_tune`, `create_eval_run`, `create_distillation` and
 `task_create`, set `dry_run` to true to get a quote. To start work, set `confirm_spend` to true.
 A task also needs `spend_cap_usd`. Creating a batch also requires confirmation.
-Check rates and minimums at <https://gridlinegpu.com/pricing>.
+Check rates and minimums at <https://basegrad.com/pricing>.
 
 ### When a paid start fails
 
