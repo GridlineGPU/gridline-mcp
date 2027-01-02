@@ -1,18 +1,20 @@
-# @gridlinegpu/mcp
+# Basegrad MCP server
 
 [![GridlineGPU/gridline-mcp MCP server](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp/badges/score.svg)](https://glama.ai/mcp/servers/GridlineGPU/gridline-mcp)
 
-Gridline's MCP server. Gridline turns the work you do most into a small model you own that
+Basegrad turns the work you do most into a small model you own that
 continuously improves. This server lets an AI agent (Claude Code, Claude Desktop or any other MCP
-client) train, evaluate and run open models through Gridline's OpenAI-compatible API, with no GPUs,
+client) train, evaluate and run open models through Basegrad's OpenAI-compatible API, with no GPUs,
 containers or sandboxes to manage.
 
-- Docs: <https://gridlinegpu.com/docs/agents>
-- Pricing: <https://gridlinegpu.com/pricing>
-- Benchmark: <https://gridlinegpu.com/benchmarks/fda-maude>
-- API base URL: `https://api.gridlinegpu.com/openai/v1`
+- Docs: <https://basegrad.com/docs/agents>
+- Pricing: <https://basegrad.com/pricing>
+- Benchmark: <https://basegrad.com/benchmarks/fda-maude>
+- API base URL: `https://api.basegrad.com/openai/v1`
 
 ## Install
+
+The npm package is moving to `@basegrad/mcp`, but for now install `@gridlinegpu/mcp`.
 
 You need Node.js 18 or later. The server runs over stdio:
 
@@ -101,7 +103,7 @@ The server finds its API key in this order:
    server's login saved: `GRIDLINE_API_TOKEN_FILE`, else `~/.config/gridline/python-token`. A key
    recorded as expired is skipped.
 3. Otherwise every tool answers `not_logged_in`, and the agent calls the `login` tool. It opens
-   <https://gridlinegpu.com/cli/auth> with a one-time code (and returns the URL and code, for the
+   the login site (canonical URL <https://basegrad.com/cli/auth>) with a one-time code (and returns the URL and code, for the
    agent to show you). Sign in, or sign up if you are new, check the code matches and click
    Approve. The agent calls `login` again, and the server saves a 90-day key (scopes `read` and
    `routing:write`, the same as a dashboard key) to the file above, mode 0600. The key is never
@@ -111,7 +113,7 @@ If a saved key stops working, `login` finds out with one request to the API and 
 approval. It can't replace a key set in `GRIDLINE_TOKEN`: remove or change that setting, then restart
 the server.
 
-`login`, `signup` and `email_login` replace the key file only if it holds a Gridline key. If
+`login`, `signup` and `email_login` replace the key file only if it holds a Basegrad key. If
 something else is at that path, such as notes, an empty file, a folder or a link, they leave it alone
 and say how to choose another path. Starting a login with `force: true` replaces any regular file.
 
@@ -125,7 +127,7 @@ after a minute to replace a code. `verify_email` is for existing keys. A new acc
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `GRIDLINE_TOKEN` | no | Your Gridline API key. Sent only as the `Authorization: Bearer` header to Gridline's API; never printed and never returned in a tool result. Without it, see [Logging in](#logging-in). |
+| `GRIDLINE_TOKEN` | no | Your Basegrad API key. Sent only as the `Authorization: Bearer` header to Basegrad's API; never printed and never returned in a tool result. Without it, see [Logging in](#logging-in). |
 | `GRIDLINE_API_TOKEN_FILE` | no | The private key file to read and to save a login to (default `~/.config/gridline/python-token`, shared with the Python SDK). |
 | `GRIDLINE_BASE_URL` | no | Overrides the API base URL. Must be https. |
 | `GRIDLINE_AUTH_URL` | no | Overrides the login site (default `https://gridlinegpu.com`). Must be https. |
@@ -136,7 +138,7 @@ Ask your agent to show you the quote or price before you approve a charge.
 For `create_fine_tune`, `compare_fine_tune`, `create_eval_run`, `create_distillation` and
 `task_create`, set `dry_run` to true to get a quote. To start work, set `confirm_spend` to true.
 A task also needs `spend_cap_usd`. Creating a batch also requires confirmation.
-Check rates and minimums at <https://gridlinegpu.com/pricing>.
+Check rates and minimums at <https://basegrad.com/pricing>.
 
 ### When a paid start fails
 
@@ -178,7 +180,7 @@ Each of these tools sends its start once, with one `Idempotency-Key`: the one yo
 | `cancel_distillation` | no | Cancel a distillation job and its current stage. |
 | `request_merged_weights` | no | Export an `ft:` model merged into its base. |
 | `get_merged_weights` | no | A merged-weights export's status and files. |
-| `get_merged_file_url` | no | A signed download URL for stored weights, or a Gridline API URL for a serving config. Send your API key only when `requires_authorization` is true. |
+| `get_merged_file_url` | no | A signed download URL for stored weights, or a Basegrad API URL for a serving config. Send your API key only when `requires_authorization` is true. |
 | `compare_fine_tune` | yes | Compare a fine-tuned model with its base, or quote it with `dry_run`. |
 | `get_fine_tune_comparison` | no | A comparison's status and report. |
 | `task_create` | yes | Create a task and its first version, or quote it with `dry_run`. |
@@ -200,6 +202,6 @@ runs an eval on both models, then batches on the better one and downloads the re
 
 ## Licence
 
-MIT: see `LICENSE`. Use of Gridline's API is subject to Gridline's terms
-(<https://gridlinegpu.com/terms>). The bundled third-party packages and their licences are listed in
+MIT: see `LICENSE`. Use of Basegrad's API is subject to Basegrad's terms
+(<https://basegrad.com/terms>). The bundled third-party packages and their licences are listed in
 `THIRD_PARTY_NOTICES.md`.
